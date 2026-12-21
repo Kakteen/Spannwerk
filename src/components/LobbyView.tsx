@@ -11,8 +11,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { LEVEL_CHAPTERS } from '../game/levelGenerator';
-import { LEVELS } from '../game/levels';
+import { LEVEL_CHAPTERS, LEVELS } from '../game/levels';
 import {
   LEVEL_STATIONS,
   getHighestUnlockedIndex,

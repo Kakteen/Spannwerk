@@ -76,6 +76,7 @@ export interface TreeProp {
 
 export interface LevelDef {
   id: string;
+  levelNumber: number;
   index: number;
   name: string;
   subtitle: string;
@@ -220,6 +221,7 @@ export interface LevelProgress {
 }
 
 export interface SavedData {
+  levelSystemVersion?: string;
   progress: Record<string, LevelProgress>;
   blueprints: Record<string, BlueprintData>;
   muted: boolean;

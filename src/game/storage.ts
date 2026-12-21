@@ -1,8 +1,10 @@
+import { LEVEL_SYSTEM_VERSION } from './levels';
 import { BlueprintData, LevelProgress, SavedData } from './types';
 
 const STORAGE_KEY = 'spannwerk_save_v1';
 
 const EMPTY_SAVE: SavedData = {
+  levelSystemVersion: LEVEL_SYSTEM_VERSION,
   progress: {},
   blueprints: {},
   muted: false,
@@ -11,21 +13,25 @@ const EMPTY_SAVE: SavedData = {
 export function loadSavedData(): SavedData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { progress: {}, blueprints: {}, muted: false };
+    if (!raw) return { ...EMPTY_SAVE, progress: {}, blueprints: {} };
     const parsed = JSON.parse(raw) as Partial<SavedData>;
     return {
+      levelSystemVersion: LEVEL_SYSTEM_VERSION,
       progress: parsed.progress ?? {},
       blueprints: parsed.blueprints ?? {},
       muted: Boolean(parsed.muted),
     };
   } catch {
-    return { ...EMPTY_SAVE };
+    return { ...EMPTY_SAVE, progress: {}, blueprints: {} };
   }
 }
 
 export function persistSavedData(data: SavedData): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...data, levelSystemVersion: LEVEL_SYSTEM_VERSION })
+    );
   } catch {
     // Ignore storage quota errors
   }

@@ -1,4 +1,4 @@
-import { LEVEL_CHAPTERS } from './levelGenerator';
+import { LEVEL_CHAPTERS } from './levels';
 import { LevelProgress } from './types';
 
 export const TOTAL_LOBBY_LEVELS = 100;
