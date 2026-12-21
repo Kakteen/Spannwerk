@@ -1,0 +1,6 @@
+{
+  "name": "Spannwerk",
+  "description": "2D-Brückenbausimulator mit Echtzeit-Statik, sechs Levels und verschiedenen Baumaterialien.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

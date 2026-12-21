@@ -1,0 +1,452 @@
+import {
+  Activity,
+  Eraser,
+  FastForward,
+  Grid3X3,
+  Lightbulb,
+  Map,
+  Move,
+  Pause,
+  Play,
+  Redo2,
+  Square,
+  Trash2,
+  Undo2,
+  Volume2,
+  VolumeX,
+  Wand2,
+} from 'lucide-react';
+import { MATERIALS } from '../game/materials';
+import { formatCurrency } from '../game/rules';
+import { HudSnapshot, MaterialType, ToolType } from '../game/types';
+
+interface GameHudProps {
+  snapshot: HudSnapshot;
+  onSelectTool: (tool: ToolType) => void;
+  onToggleSim: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onClear: () => void;
+  onToggleStress: () => void;
+  onToggleGrid: () => void;
+  onToggleGhost: () => void;
+  onLoadReference: () => void;
+  onToggleSpeed: () => void;
+  onToggleMute: () => void;
+  onTogglePause: () => void;
+  onOpenLevels: () => void;
+}
+
+function MaterialSwatch({ material }: { material: MaterialType }) {
+  if (material === 'road') {
+    return (
+      <svg viewBox="0 0 28 14" className="w-7 h-3.5 shrink-0" aria-hidden="true">
+        <rect x="1" y="3" width="26" height="8" rx="2" fill="#3f4954" stroke="#1e293b" strokeWidth="1.2" />
+        <line x1="5" y1="7" x2="10" y2="7" stroke="#ffe082" strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="14" y1="7" x2="19" y2="7" stroke="#ffe082" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (material === 'wood') {
+    return (
+      <svg viewBox="0 0 28 14" className="w-7 h-3.5 shrink-0" aria-hidden="true">
+        <rect x="1" y="4" width="26" height="6" rx="1.5" fill="#b87a3d" stroke="#5c3917" strokeWidth="1.2" />
+        <line x1="4" y1="6" x2="24" y2="6" stroke="#f3d6b0" strokeWidth="1" opacity="0.55" />
+      </svg>
+    );
+  }
+  if (material === 'steel') {
+    return (
+      <svg viewBox="0 0 28 14" className="w-7 h-3.5 shrink-0" aria-hidden="true">
+        <rect x="1" y="3" width="26" height="8" rx="1.5" fill="#5c7388" stroke="#1e2f3d" strokeWidth="1.2" />
+        <line x1="3" y1="5" x2="25" y2="5" stroke="#d9e4ee" strokeWidth="1" opacity="0.6" />
+        <line x1="3" y1="9" x2="25" y2="9" stroke="#1a2632" strokeWidth="1" opacity="0.6" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 28 14" className="w-7 h-3.5 shrink-0" aria-hidden="true">
+      <path d="M2 5 Q14 13 26 5" fill="none" stroke="#2c3e4f" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="2.5" cy="5" r="2" fill="#94a3b8" stroke="#1e293b" strokeWidth="1" />
+      <circle cx="25.5" cy="5" r="2" fill="#94a3b8" stroke="#1e293b" strokeWidth="1" />
+    </svg>
+  );
+}
+
+export function GameHud({
+  snapshot,
+  onSelectTool,
+  onToggleSim,
+  onUndo,
+  onRedo,
+  onClear,
+  onToggleStress,
+  onToggleGrid,
+  onToggleGhost,
+  onLoadReference,
+  onToggleSpeed,
+  onToggleMute,
+  onTogglePause,
+  onOpenLevels,
+}: GameHudProps) {
+  const isBuild = snapshot.mode === 'build';
+  const budgetPct = Math.min(100, Math.round((snapshot.cost / Math.max(1, snapshot.budget)) * 100));
+
+  return (
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+      {/* Top perimeter row */}
+      <div className="flex items-start justify-between gap-3">
+        {/* Top-left: Level & Budget cluster */}
+        <div className="hud-panel pointer-events-auto rounded-xl px-3.5 py-2.5 flex items-center gap-4">
+          <button
+            type="button"
+            onClick={onOpenLevels}
+            className="hud-btn cursor-pointer text-left hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e3a52] rounded"
+            aria-label="Level wählen"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#5c7388] leading-none whitespace-nowrap">
+              <Map className="w-3.5 h-3.5" />
+              <span className="tabular-nums">
+                Level {snapshot.levelIndex + 1}/{snapshot.totalLevels}
+              </span>
+            </div>
+            <div className="font-display text-base font-bold text-[#142d42] leading-tight mt-0.5 whitespace-nowrap">
+              {snapshot.levelName}
+            </div>
+          </button>
+
+          <div className="h-8 w-px bg-[#1e3a52]/12 hidden sm:block" aria-hidden="true" />
+
+          <div className="min-w-[116px] sm:min-w-[140px]">
+            <div className="flex items-baseline justify-between gap-2 text-[11px] leading-none">
+              <span className="text-[#5c7388] font-medium">Budget</span>
+              <span
+                data-testid="budget-readout"
+                className={`font-mono font-semibold tabular-nums ${
+                  snapshot.overBudget ? 'text-[#b91c1c]' : 'text-[#142d42]'
+                }`}
+              >
+                {formatCurrency(snapshot.cost)} / {formatCurrency(snapshot.budget)}
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 rounded-full bg-[#1e3a52]/12 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 ${
+                  snapshot.overBudget
+                    ? 'bg-[#dc2626]'
+                    : budgetPct > 85
+                      ? 'bg-[#f59e0b]'
+                      : 'bg-[#229661]'
+                }`}
+                style={{ width: `${budgetPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Top-right: Simulation action + compact square utility icons */}
+        <div className="flex items-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            data-testid="sim-toggle"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleSim();
+            }}
+            className={`hud-btn cursor-pointer inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-semibold text-sm shadow-md whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e3a52] ${
+              isBuild
+                ? 'bg-[#e0533c] hover:bg-[#c8432e] text-white'
+                : 'bg-[#163047] hover:bg-[#0f2233] text-white'
+            }`}
+          >
+            {isBuild ? (
+              <>
+                <Play className="w-4 h-4 fill-current" />
+                Testen
+              </>
+            ) : (
+              <>
+                <Square className="w-3.5 h-3.5 fill-current" />
+                Stoppen
+              </>
+            )}
+          </button>
+
+          <div className="hud-panel rounded-xl p-1 flex items-center gap-0.5">
+            {isBuild && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onUndo();
+                  }}
+                  disabled={!snapshot.canUndo}
+                  aria-label="Rückgängig"
+                  title="Rückgängig (Strg+Z)"
+                  className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8 disabled:opacity-30 disabled:cursor-default"
+                >
+                  <Undo2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onRedo();
+                  }}
+                  disabled={!snapshot.canRedo}
+                  aria-label="Wiederholen"
+                  title="Wiederholen (Strg+Umschalt+Z)"
+                  className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8 disabled:opacity-30 disabled:cursor-default"
+                >
+                  <Redo2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleGrid();
+                  }}
+                  aria-label="Raster umschalten"
+                  title="Raster (G)"
+                  className={`hud-btn cursor-pointer p-2 rounded-lg ${
+                    snapshot.showGrid
+                      ? 'bg-[#1e3a52]/12 text-[#142d42]'
+                      : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
+                  }`}
+                >
+                  <Grid3X3 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onToggleGhost();
+                  }}
+                  aria-label="Bauvorlage anzeigen"
+                  title="Skizze zeigen (H)"
+                  className={`hud-btn cursor-pointer p-2 rounded-lg ${
+                    snapshot.showGhost
+                      ? 'bg-[#f2a900]/22 text-[#8f5d00]'
+                      : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
+                  }`}
+                >
+                  <Lightbulb className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onClear();
+                  }}
+                  disabled={snapshot.memberCount === 0}
+                  aria-label="Brücke leeren"
+                  title="Alle Elemente löschen"
+                  className="hud-btn cursor-pointer p-2 rounded-lg text-[#5c7388] hover:text-[#b91c1c] hover:bg-[#dc2626]/10 disabled:opacity-30 disabled:cursor-default"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleStress();
+              }}
+              aria-label="Spannungsansicht"
+              title="Spannung anzeigen (S)"
+              className={`hud-btn cursor-pointer p-2 rounded-lg ${
+                snapshot.showStress
+                  ? 'bg-[#229661]/15 text-[#176843]'
+                  : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
+              }`}
+            >
+              <Activity className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
+              aria-label={snapshot.muted ? 'Ton einschalten' : 'Ton stummschalten'}
+              title="Ton (M)"
+              className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
+            >
+              {snapshot.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onTogglePause();
+              }}
+              aria-label="Pause"
+              title="Pause (P)"
+              className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
+            >
+              <Pause className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom dock: Material Palette (Build) OR Simulation Status Bar (Simulating) */}
+      <div className="flex flex-col items-center gap-1.5">
+        {isBuild && snapshot.memberCount === 0 && (
+          <div className="text-xs font-medium text-[#163047]/90 bg-[#f8fafc]/88 px-3 py-1 rounded-md shadow-sm pointer-events-none">
+            {snapshot.levelHint}
+          </div>
+        )}
+
+        {isBuild ? (
+          <div className="hud-panel pointer-events-auto rounded-xl p-1.5 flex items-center gap-1 overflow-x-auto max-w-full">
+            {snapshot.availableMaterials.map((mat) => {
+              const spec = MATERIALS[mat];
+              const active = snapshot.activeTool === mat;
+              return (
+                <button
+                  key={mat}
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onSelectTool(mat);
+                  }}
+                  className={`hud-btn cursor-pointer flex items-center gap-2.5 px-3 py-2 rounded-lg text-left whitespace-nowrap shrink-0 border ${
+                    active
+                      ? 'bg-[#163047] text-white border-[#163047] shadow-sm'
+                      : 'bg-transparent text-[#163047] border-transparent hover:bg-[#1e3a52]/7'
+                  }`}
+                >
+                  <MaterialSwatch material={mat} />
+                  <div>
+                    <div className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
+                      <span>{spec.name}</span>
+                      <span
+                        className={`text-[10px] font-mono ${
+                          active ? 'text-white/70' : 'text-[#5c7388]'
+                        }`}
+                      >
+                        [{spec.hotkey}]
+                      </span>
+                    </div>
+                    <div
+                      className={`text-[11px] font-mono tabular-nums leading-tight mt-0.5 ${
+                        active ? 'text-white/80' : 'text-[#5c7388]'
+                      }`}
+                    >
+                      ${spec.costPerMeter}/m
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+
+            <div className="h-8 w-px bg-[#1e3a52]/14 mx-1 shrink-0" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onSelectTool('move');
+              }}
+              aria-label="Knoten verschieben"
+              title="Knoten verschieben (V)"
+              className={`hud-btn cursor-pointer flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 ${
+                snapshot.activeTool === 'move'
+                  ? 'bg-[#163047] text-white'
+                  : 'text-[#1e3a52] hover:bg-[#1e3a52]/7'
+              }`}
+            >
+              <Move className="w-4 h-4" />
+              <span className="hidden sm:inline">Schieben</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onSelectTool('erase');
+              }}
+              aria-label="Löschen"
+              title="Löschen (X oder Rechtsklick)"
+              className={`hud-btn cursor-pointer flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 ${
+                snapshot.activeTool === 'erase'
+                  ? 'bg-[#b91c1c] text-white'
+                  : 'text-[#1e3a52] hover:bg-[#dc2626]/10 hover:text-[#b91c1c]'
+              }`}
+            >
+              <Eraser className="w-4 h-4" />
+              <span className="hidden sm:inline">Löschen</span>
+            </button>
+
+            {snapshot.showGhost && (
+              <button
+                type="button"
+                data-testid="load-reference"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onLoadReference();
+                }}
+                className="hud-btn cursor-pointer flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold text-[#8f5d00] bg-[#f2a900]/20 hover:bg-[#f2a900]/32 whitespace-nowrap shrink-0 ml-1"
+              >
+                <Wand2 className="w-4 h-4" />
+                <span>Vorlage bauen</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="hud-panel-dark pointer-events-auto rounded-xl px-4 py-2.5 flex items-center gap-5 text-white">
+            <div className="flex items-center gap-2 text-sm tabular-nums whitespace-nowrap">
+              <span className="text-white/65">Ziel</span>
+              <span className="font-mono font-semibold">
+                {snapshot.simVehiclesArrived}/{snapshot.simVehiclesTotal}
+              </span>
+            </div>
+
+            <div className="w-28 sm:w-44 h-2 rounded-full bg-white/16 overflow-hidden">
+              <div
+                className="h-full bg-[#38b87c] transition-all duration-100"
+                style={{ width: `${Math.round(snapshot.simProgress * 100)}%` }}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 text-sm tabular-nums whitespace-nowrap">
+              <span className="text-white/65">Spitzenlast</span>
+              <span
+                className={`font-mono font-semibold ${
+                  snapshot.simMaxStress > 0.85
+                    ? 'text-[#f87171]'
+                    : snapshot.simMaxStress > 0.6
+                      ? 'text-[#fbbf24]'
+                      : 'text-[#6ee7b7]'
+                }`}
+              >
+                {Math.round(snapshot.simMaxStress * 100)}%
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleSpeed();
+              }}
+              aria-label="Simulationsgeschwindigkeit"
+              className={`hud-btn cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-mono font-semibold tabular-nums ${
+                snapshot.simSpeed === 2
+                  ? 'bg-[#f59e0b] text-[#142d42]'
+                  : 'bg-white/12 text-white hover:bg-white/22'
+              }`}
+            >
+              <FastForward className="w-3.5 h-3.5" />
+              {snapshot.simSpeed}×
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,267 @@
+export type MaterialType = 'road' | 'wood' | 'steel' | 'cable';
+
+export type ToolType = MaterialType | 'erase' | 'move';
+
+export type GameScreen = 'title' | 'playing' | 'paused' | 'victory' | 'failed';
+
+export type PlayMode = 'build' | 'simulating';
+
+export type VehicleType = 'car' | 'suv' | 'van' | 'truck';
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface NodeData {
+  id: string;
+  x: number;
+  y: number;
+  fixed: boolean;
+  /** Optional anchor styling category for cliff/tower/pier pins */
+  anchorKind?: 'road' | 'rock' | 'tower';
+}
+
+export interface MemberData {
+  id: string;
+  a: string;
+  b: string;
+  material: MaterialType;
+}
+
+export interface BlueprintData {
+  nodes: NodeData[];
+  members: MemberData[];
+}
+
+export interface VehicleSpec {
+  id: string;
+  type: VehicleType;
+  label: string;
+  startX: number;
+  /** Target x coordinate on right cliff to complete crossing */
+  goalX: number;
+  mass: number;
+  wheelBase: number;
+  wheelRadius: number;
+  bodyHeight: number;
+  bodyWidth: number;
+  targetSpeed: number;
+  color: string;
+  accentColor: string;
+  /** Optional delay in seconds before accelerating */
+  startDelay?: number;
+}
+
+export interface TerrainSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** Whether vehicles can drive on this segment */
+  driveable: boolean;
+}
+
+export interface CliffPolygon {
+  points: Vec2[];
+  kind: 'left' | 'right' | 'pier' | 'tower';
+}
+
+export interface TreeProp {
+  x: number;
+  y: number;
+  scale: number;
+  variant: 0 | 1 | 2;
+}
+
+export interface LevelDef {
+  id: string;
+  index: number;
+  name: string;
+  subtitle: string;
+  budget: number;
+  availableMaterials: MaterialType[];
+  waterLevel: number;
+  /** World bounding box used to fit camera nicely */
+  bounds: {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  };
+  /** Build zone limits so players build inside reasonable canyon area */
+  buildBounds: {
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  };
+  goalX: number;
+  cliffs: CliffPolygon[];
+  terrainSegments: TerrainSegment[];
+  anchors: NodeData[];
+  trees: TreeProp[];
+  vehicles: VehicleSpec[];
+  /** Verified working solution for Title Screen showcase and Tipp ghost overlay */
+  solution: BlueprintData;
+  /** Optional pre-placed hint text shown quietly on first build */
+  hint: string;
+}
+
+export interface MaterialSpec {
+  id: MaterialType;
+  name: string;
+  shortDesc: string;
+  hotkey: string;
+  costPerMeter: number;
+  density: number; // kg per meter
+  maxLength: number; // meters
+  minLength: number; // meters
+  maxTension: number; // Newtons
+  maxCompression: number; // Newtons (Infinity for tension-only)
+  compliance: number; // XPBD inverse stiffness
+  tensionOnly: boolean;
+  color: string;
+  strokeWidth: number;
+}
+
+export interface SimNode {
+  id: string;
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  vx: number;
+  vy: number;
+  invMass: number;
+  fixed: boolean;
+  anchorKind?: 'road' | 'rock' | 'tower';
+}
+
+export interface SimMember {
+  id: string;
+  aIndex: number;
+  bIndex: number;
+  material: MaterialType;
+  restLength: number;
+  broken: boolean;
+  /** Signed axial force in Newtons (+ tension, - compression) */
+  force: number;
+  /** Normalized stress 0..1+ (smoothed for display) */
+  stress: number;
+  /** Peak stress recorded during simulation */
+  peakStress: number;
+  /** Accumulated overload duration before fracture */
+  overloadTime: number;
+  /** Current raw strain ratio */
+  strain: number;
+}
+
+export interface SimWheel {
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  invMass: number;
+  angle: number;
+  grounded: boolean;
+  hitWater: boolean;
+}
+
+export interface SimVehicle {
+  spec: VehicleSpec;
+  rear: SimWheel;
+  front: SimWheel;
+  /** Derived chassis center and orientation */
+  cx: number;
+  cy: number;
+  angle: number;
+  reachedGoal: boolean;
+  failed: boolean;
+  failReason?: 'water' | 'flipped' | 'stalled';
+  stuckTime: number;
+  elapsed: number;
+  maxXReached: number;
+  flippedTime: number;
+}
+
+export type SimEvent =
+  | { type: 'break'; x: number; y: number; material: MaterialType; force: number }
+  | { type: 'splash'; x: number; y: number; intensity: number }
+  | { type: 'goal'; x: number; y: number; vehicleId: string }
+  | { type: 'victory' }
+  | { type: 'fail'; reason: 'water' | 'flipped' | 'stalled'; x: number; y: number };
+
+export interface SimState {
+  levelId: string;
+  nodes: SimNode[];
+  members: SimMember[];
+  vehicles: SimVehicle[];
+  terrainSegments: TerrainSegment[];
+  waterLevel: number;
+  time: number;
+  status: 'running' | 'victory' | 'failed';
+  failReason?: 'water' | 'flipped' | 'stalled';
+  brokenCount: number;
+  maxStress: number;
+  vehiclesArrived: number;
+  /** Pending events emitted during last step */
+  events: SimEvent[];
+}
+
+export interface LevelProgress {
+  completed: boolean;
+  stars: number;
+  bestCost: number;
+  bestMaxStress: number;
+}
+
+export interface SavedData {
+  progress: Record<string, LevelProgress>;
+  blueprints: Record<string, BlueprintData>;
+  muted: boolean;
+}
+
+export interface HudSnapshot {
+  screen: GameScreen;
+  mode: PlayMode;
+  levelIndex: number;
+  totalLevels: number;
+  levelName: string;
+  levelSubtitle: string;
+  levelHint: string;
+  budget: number;
+  cost: number;
+  overBudget: boolean;
+  memberCount: number;
+  availableMaterials: MaterialType[];
+  activeTool: ToolType;
+  showStress: boolean;
+  showGrid: boolean;
+  showGhost: boolean;
+  simSpeed: 1 | 2;
+  canUndo: boolean;
+  canRedo: boolean;
+  muted: boolean;
+  simMaxStress: number;
+  simBrokenCount: number;
+  simProgress: number; // 0..1
+  simVehiclesArrived: number;
+  simVehiclesTotal: number;
+  simTime: number;
+  outcome: null | {
+    kind: 'victory' | 'failed';
+    cost: number;
+    budget: number;
+    maxStress: number;
+    brokenCount: number;
+    stars: number;
+    failReason?: 'water' | 'flipped' | 'stalled';
+    isNewBest: boolean;
+    hasNextLevel: boolean;
+  };
+  levelProgress: Record<string, LevelProgress>;
+}
