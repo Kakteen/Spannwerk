@@ -267,20 +267,19 @@ export class LobbySceneController {
   private carZ: number = 0;
   private carTargetZ: number = 0;
 
-  // Camera state (smooth trailing follow along curved road)
+  // Camera state (smooth trailing follow along curved road at constant distance)
   private camZ: number = 0;
   private targetCamZ: number = 0;
   private camOffsetX: number = 0;
   private targetCamOffsetX: number = 0;
-  private zoomDist: number = 27;
-  private targetZoomDist: number = 27;
-  private readonly minZoom = 16;
-  private readonly maxZoom = 115;
+  private readonly fixedCamElev: number = 14.5;
+  private readonly fixedCamBackZ: number = 24.64;
 
   // Interaction & state
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2();
   private pointerDownPos = { x: 0, y: 0 };
+  private activePointers = new Set<number>();
   private isDragging = false;
   private dragMoved = false;
   private hoveredIndex: number | null = null;
@@ -1345,8 +1344,8 @@ export class LobbySceneController {
     this.focusLevel(getHighestUnlockedIndex(this.progress));
   }
 
-  public zoomBy(delta: number) {
-    this.targetZoomDist = Math.max(this.minZoom, Math.min(this.maxZoom, this.targetZoomDist + delta));
+  public getCameraDistance(): number {
+    return Math.hypot(this.fixedCamElev, this.fixedCamBackZ);
   }
 
   public getCameraLevelApprox(): number {
@@ -1362,22 +1361,25 @@ export class LobbySceneController {
   }
 
   private updateCameraImmediate() {
-    const zoomT = (this.zoomDist - this.minZoom) / (this.maxZoom - this.minZoom);
     const lookZ = this.camZ - 6;
     const lookX = roadCenterX(lookZ) + this.camOffsetX * 0.4;
     const lookY = roadHeightY(lookZ) + 1.4;
 
-    const dist = this.zoomDist;
-    const elev = 9.5 + zoomT * 36;
-    const backZ = dist * 0.88;
-    const camX = roadCenterX(this.camZ + backZ * 0.25) + this.camOffsetX + 2.8;
-    const camY = roadHeightY(this.camZ) + elev;
+    const camX = roadCenterX(this.camZ + this.fixedCamBackZ * 0.25) + this.camOffsetX + 2.8;
+    const camY = roadHeightY(this.camZ) + this.fixedCamElev;
 
-    this.camera.position.set(camX, camY, this.camZ + backZ);
+    this.camera.position.set(camX, camY, this.camZ + this.fixedCamBackZ);
     this.camera.lookAt(lookX, lookY, lookZ);
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    this.activePointers.add(e.pointerId);
+    if (this.activePointers.size > 1) {
+      // Disable multi-touch / pinch gestures
+      this.isDragging = false;
+      this.dragMoved = false;
+      return;
+    }
     if (this.isTitleMode) return;
     this.isDragging = true;
     this.dragMoved = false;
@@ -1387,6 +1389,7 @@ export class LobbySceneController {
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    if (this.activePointers.size > 1) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointerNdc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     this.pointerNdc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
@@ -1397,7 +1400,7 @@ export class LobbySceneController {
       if (Math.hypot(dx, dy) > 6) this.dragMoved = true;
 
       if (this.dragMoved) {
-        const panScale = 0.08 + (this.zoomDist / this.maxZoom) * 0.34;
+        const panScale = 0.16;
         this.targetCamZ = Math.max(ROAD_END_Z + 18, Math.min(ROAD_START_Z + 4, this.targetCamZ - dy * panScale));
         this.targetCamOffsetX = Math.max(-18, Math.min(18, this.targetCamOffsetX - dx * panScale * 0.55));
         this.pointerDownPos.x = e.clientX;
@@ -1421,6 +1424,7 @@ export class LobbySceneController {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    this.activePointers.delete(e.pointerId);
     if (!this.isDragging) return;
     this.isDragging = false;
     this.renderer.domElement.releasePointerCapture?.(e.pointerId);
@@ -1441,15 +1445,24 @@ export class LobbySceneController {
   };
 
   private onWheel = (e: WheelEvent) => {
-    if (this.isTitleMode) return;
+    // Zooming via mousewheel or trackpad pinch is strictly disabled
     e.preventDefault();
-    this.zoomBy(e.deltaY * 0.045);
+  };
+
+  private onTouchGuard = (e: TouchEvent) => {
+    if (e.touches.length > 1) {
+      e.preventDefault();
+    }
+  };
+
+  private onGestureGuard = (e: Event) => {
+    e.preventDefault();
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.isTitleMode) return;
     const k = e.key.toLowerCase();
-    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd', '+', '-', '='].includes(k)) {
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) {
       this.keysHeld.add(k);
     }
   };
@@ -1474,6 +1487,10 @@ export class LobbySceneController {
     el.addEventListener('pointerup', this.onPointerUp);
     el.addEventListener('pointercancel', this.onPointerUp);
     el.addEventListener('wheel', this.onWheel, { passive: false });
+    el.addEventListener('touchstart', this.onTouchGuard, { passive: false });
+    el.addEventListener('touchmove', this.onTouchGuard, { passive: false });
+    el.addEventListener('gesturestart', this.onGestureGuard);
+    el.addEventListener('gesturechange', this.onGestureGuard);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('resize', this.onResize);
@@ -1515,12 +1532,11 @@ export class LobbySceneController {
     this.lastFrameTime = now;
     this.worldTime += dt;
 
-    // Gentle title sweep or keyboard glide
+    // Gentle title sweep or keyboard glide (never changes camera distance/zoom)
     if (this.isTitleMode) {
       this.targetCamZ = -18 + Math.sin(this.worldTime * 0.14) * 14;
-      this.targetZoomDist = 30;
     } else {
-      const moveSpeed = 28 + (this.zoomDist / this.maxZoom) * 32;
+      const moveSpeed = 34;
       if (this.keysHeld.has('arrowup') || this.keysHeld.has('w')) {
         this.targetCamZ = Math.max(ROAD_END_Z + 18, this.targetCamZ - moveSpeed * dt);
       }
@@ -1533,8 +1549,6 @@ export class LobbySceneController {
       if (this.keysHeld.has('arrowright') || this.keysHeld.has('d')) {
         this.targetCamOffsetX = Math.min(18, this.targetCamOffsetX + 18 * dt);
       }
-      if (this.keysHeld.has('+') || this.keysHeld.has('=')) this.zoomBy(-32 * dt);
-      if (this.keysHeld.has('-')) this.zoomBy(32 * dt);
     }
 
     // Trigger queued unlock celebration animation smoothly
@@ -1547,23 +1561,19 @@ export class LobbySceneController {
       }
     }
 
-    // Smooth camera damping
+    // Smooth camera damping (position only — distance/zoom remains strictly constant)
     const damp = 1 - Math.exp(-5.5 * dt);
     this.camZ += (this.targetCamZ - this.camZ) * damp;
     this.camOffsetX += (this.targetCamOffsetX - this.camOffsetX) * damp;
-    this.zoomDist += (this.targetZoomDist - this.zoomDist) * damp;
 
-    const zoomT = (this.zoomDist - this.minZoom) / (this.maxZoom - this.minZoom);
     const lookZ = this.camZ - 6;
     const lookX = roadCenterX(lookZ) + this.camOffsetX * 0.4;
     const lookY = roadHeightY(lookZ) + 1.4;
     this.scratchTarget.set(lookX, lookY, lookZ);
 
-    const elev = 9.5 + zoomT * 36;
-    const backZ = this.zoomDist * 0.88;
-    const camX = roadCenterX(this.camZ + backZ * 0.25) + this.camOffsetX + 2.8;
-    const camY = roadHeightY(this.camZ) + elev;
-    this.scratchCamPos.set(camX, camY, this.camZ + backZ);
+    const camX = roadCenterX(this.camZ + this.fixedCamBackZ * 0.25) + this.camOffsetX + 2.8;
+    const camY = roadHeightY(this.camZ) + this.fixedCamElev;
+    this.scratchCamPos.set(camX, camY, this.camZ + this.fixedCamBackZ);
 
     this.camera.position.copy(this.scratchCamPos);
     this.camera.lookAt(this.scratchTarget);
@@ -1680,6 +1690,10 @@ export class LobbySceneController {
     el.removeEventListener('pointerup', this.onPointerUp);
     el.removeEventListener('pointercancel', this.onPointerUp);
     el.removeEventListener('wheel', this.onWheel);
+    el.removeEventListener('touchstart', this.onTouchGuard);
+    el.removeEventListener('touchmove', this.onTouchGuard);
+    el.removeEventListener('gesturestart', this.onGestureGuard);
+    el.removeEventListener('gesturechange', this.onGestureGuard);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.onResize);

@@ -10,8 +10,6 @@ import {
   Volume2,
   VolumeX,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { LEVEL_CHAPTERS } from '../game/levelGenerator';
 import { LEVELS } from '../game/levels';
@@ -241,33 +239,6 @@ export function LobbyView({
             <div className="hud-panel pointer-events-auto rounded-xl p-1 flex items-center gap-0.5">
               <button
                 type="button"
-                data-testid="lobby-zoom-in"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  controllerRef.current?.zoomBy(-14);
-                }}
-                aria-label="Heranzoomen"
-                title="Heranzoomen (+)"
-                className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
-              >
-                <ZoomIn className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                data-testid="lobby-zoom-out"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  controllerRef.current?.zoomBy(14);
-                }}
-                aria-label="Herauszoomen"
-                title="Herauszoomen (−)"
-                className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
-              >
-                <ZoomOut className="w-4 h-4" />
-              </button>
-              <div className="h-5 w-px bg-[#1e3a52]/12 mx-0.5" aria-hidden="true" />
-              <button
-                type="button"
                 data-testid="lobby-jump-current"
                 onClick={(e) => {
                   e.currentTarget.blur();
@@ -471,7 +442,7 @@ export function LobbyView({
                 className="text-xs font-medium text-white text-center"
                 style={{ textShadow: '0 1px 4px rgba(12, 32, 50, 0.72)' }}
               >
-                Ziehen: Entlang der Straße · Mausrad: Zoomen · Schild klicken: Vorschau
+                Ziehen: Entlang der Straße · Schild klicken: Vorschau
               </p>
             )}
           </div>

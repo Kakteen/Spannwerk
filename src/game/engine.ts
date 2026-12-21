@@ -70,7 +70,8 @@ export class BridgeGameEngine {
   private pendingOutcome: HudSnapshot['outcome'] = null;
   private outcome: HudSnapshot['outcome'] = null;
 
-  private camera: Camera = { cx: 0, cy: 0, zoom: 55, shakeX: 0, shakeY: 0 };
+  private camera: Camera = { cx: 0, cy: 0, zoom: 38, shakeX: 0, shakeY: 0 };
+  private readonly fixedZoom: number = 38;
 
   // Pointer & build interaction state
   private pointerWorld: Vec2 = { x: 0, y: 0 };
@@ -80,6 +81,7 @@ export class BridgeGameEngine {
   private dragStartNode: { id?: string; pos: Vec2; isNew: boolean } | null = null;
   private movingNodeId: string | null = null;
   private panning: { startX: number; startY: number; camX: number; camY: number } | null = null;
+  private activePointers = new Set<number>();
   private spaceHeld: boolean = false;
   private isErasingDrag: boolean = false;
   private nextIdCounter: number = 1;
@@ -367,12 +369,7 @@ export class BridgeGameEngine {
 
   public fitCamera() {
     const lvl = this.level;
-    const spanX = lvl.bounds.maxX - lvl.bounds.minX;
-    const spanY = lvl.bounds.maxY - lvl.bounds.minY;
-    const safeW = Math.max(320, this.width - 48);
-    const safeH = Math.max(240, this.height - 150);
-    const zoom = Math.max(24, Math.min(safeW / spanX, safeH / spanY));
-    this.camera.zoom = zoom;
+    this.camera.zoom = this.fixedZoom;
     this.camera.cx = (lvl.bounds.minX + lvl.bounds.maxX) * 0.5;
     this.camera.cy = (lvl.bounds.minY + lvl.bounds.maxY) * 0.5 + (this.screen === 'title' ? -0.8 : 0.15);
   }
@@ -454,6 +451,15 @@ export class BridgeGameEngine {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    this.activePointers.add(e.pointerId);
+    if (this.activePointers.size > 1) {
+      // Ignore multi-touch / pinch gestures
+      this.dragStartNode = null;
+      this.movingNodeId = null;
+      this.panning = null;
+      this.isErasingDrag = false;
+      return;
+    }
     if (this.screen !== 'playing') return;
     this.canvas.setPointerCapture(e.pointerId);
     const world = this.clientToWorld(e.clientX, e.clientY);
@@ -498,6 +504,7 @@ export class BridgeGameEngine {
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    if (this.activePointers.size > 1) return;
     const world = this.clientToWorld(e.clientX, e.clientY);
     this.pointerWorld = world;
 
@@ -540,6 +547,7 @@ export class BridgeGameEngine {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    this.activePointers.delete(e.pointerId);
     if (this.canvas.hasPointerCapture(e.pointerId)) {
       this.canvas.releasePointerCapture(e.pointerId);
     }
@@ -575,14 +583,18 @@ export class BridgeGameEngine {
   };
 
   private onWheel = (e: WheelEvent) => {
-    if (this.screen !== 'playing') return;
+    // Camera zoom via mouse wheel or trackpad pinch is strictly disabled
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.91;
-    const before = this.clientToWorld(e.clientX, e.clientY);
-    this.camera.zoom = Math.max(20, Math.min(110, this.camera.zoom * factor));
-    const after = this.clientToWorld(e.clientX, e.clientY);
-    this.camera.cx += before.x - after.x;
-    this.camera.cy += before.y - after.y;
+  };
+
+  private onTouchGuard = (e: TouchEvent) => {
+    if (e.touches.length > 1) {
+      e.preventDefault();
+    }
+  };
+
+  private onGestureGuard = (e: Event) => {
+    e.preventDefault();
   };
 
   private onContextMenu = (e: MouseEvent) => {
@@ -660,6 +672,7 @@ export class BridgeGameEngine {
   };
 
   private onBlur = () => {
+    this.activePointers.clear();
     this.spaceHeld = false;
     this.panning = null;
     this.dragStartNode = null;
@@ -673,6 +686,10 @@ export class BridgeGameEngine {
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerUp);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    this.canvas.addEventListener('touchstart', this.onTouchGuard, { passive: false });
+    this.canvas.addEventListener('touchmove', this.onTouchGuard, { passive: false });
+    this.canvas.addEventListener('gesturestart', this.onGestureGuard);
+    this.canvas.addEventListener('gesturechange', this.onGestureGuard);
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -693,6 +710,10 @@ export class BridgeGameEngine {
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerUp);
     this.canvas.removeEventListener('wheel', this.onWheel);
+    this.canvas.removeEventListener('touchstart', this.onTouchGuard);
+    this.canvas.removeEventListener('touchmove', this.onTouchGuard);
+    this.canvas.removeEventListener('gesturestart', this.onGestureGuard);
+    this.canvas.removeEventListener('gesturechange', this.onGestureGuard);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);

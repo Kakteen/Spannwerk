@@ -30,6 +30,49 @@ export default function App() {
     sound.setMuted(saved.muted);
   }, [saved.muted]);
 
+  // Globally disable browser zoom (Ctrl+wheel, trackpad pinch, touch pinch, +/- shortcuts)
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length > 1) {
+        e.preventDefault();
+      }
+    };
+    const onGesture = (e: Event) => {
+      e.preventDefault();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        ['+', '-', '=', '_', '0', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'Digit0'].includes(
+          e.key
+        ) ||
+        ((e.ctrlKey || e.metaKey) &&
+          ['Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'Digit0'].includes(e.code))
+      ) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('gesturestart', onGesture);
+    window.addEventListener('gesturechange', onGesture);
+    window.addEventListener('gestureend', onGesture);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('gesturestart', onGesture);
+      window.removeEventListener('gesturechange', onGesture);
+      window.removeEventListener('gestureend', onGesture);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
   // Keep body data-state accurate for automation / focus hygiene
   useEffect(() => {
     if (view === 'title') {
