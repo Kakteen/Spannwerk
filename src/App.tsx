@@ -1,97 +1,170 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
-import { LevelSelectModal } from './components/LevelSelectModal';
+import { LobbyView } from './components/LobbyView';
 import { OutcomeModal } from './components/OutcomeModal';
-import { TitleScreen } from './components/TitleScreen';
+import { sound } from './game/audio';
 import { BridgeGameEngine } from './game/engine';
-import { HudSnapshot } from './game/types';
+import { TOTAL_LOBBY_LEVELS, getHighestUnlockedIndex } from './game/lobbyLayout';
+import { loadSavedData, persistSavedData } from './game/storage';
+import { HudSnapshot, SavedData } from './game/types';
+
+type AppView = 'title' | 'lobby' | 'playing';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<BridgeGameEngine | null>(null);
-  const [snapshot, setSnapshot] = useState<HudSnapshot | null>(null);
-  const [levelsOpen, setLevelsOpen] = useState(false);
 
+  const [saved, setSaved] = useState<SavedData>(() => loadSavedData());
+  const [view, setView] = useState<AppView>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('autostart') === '1' ? 'lobby' : 'title';
+  });
+  const [activeLevelIndex, setActiveLevelIndex] = useState<number>(0);
+  const [snapshot, setSnapshot] = useState<HudSnapshot | null>(null);
+  const [lobbyFocusIndex, setLobbyFocusIndex] = useState<number | undefined>(undefined);
+  const [newlyUnlockedIndex, setNewlyUnlockedIndex] = useState<number | null>(null);
+  const highestBeforePlayRef = useRef<number>(getHighestUnlockedIndex(saved.progress));
+
+  // Sync audio mute state on initial load
   useEffect(() => {
+    sound.setMuted(saved.muted);
+  }, [saved.muted]);
+
+  // Keep body data-state accurate for automation / focus hygiene
+  useEffect(() => {
+    if (view === 'title') {
+      document.body.dataset.state = 'title';
+    } else if (view === 'lobby') {
+      document.body.dataset.state = 'lobby';
+    }
+  }, [view]);
+
+  // Mount & cleanly dispose 2D BridgeGameEngine only while playing a level
+  useEffect(() => {
+    if (view !== 'playing') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const engine = new BridgeGameEngine(canvas, (next) => {
-      setSnapshot(next);
-    });
+    const engine = new BridgeGameEngine(
+      canvas,
+      (next) => {
+        setSnapshot(next);
+      },
+      { initialLevelIndex: activeLevelIndex, startImmediately: true }
+    );
     engineRef.current = engine;
     return () => {
       engine.destroy();
       engineRef.current = null;
+      setSnapshot(null);
     };
+  }, [view, activeLevelIndex]);
+
+  const handleEnterLobby = useCallback(() => {
+    const latest = loadSavedData();
+    setSaved(latest);
+    setNewlyUnlockedIndex(null);
+    setLobbyFocusIndex(getHighestUnlockedIndex(latest.progress));
+    setView('lobby');
   }, []);
 
-  const handleSelectLevel = (idx: number) => {
-    setLevelsOpen(false);
-    engineRef.current?.startGame(idx);
-  };
+  const handlePlayLevel = useCallback((index: number) => {
+    const latest = loadSavedData();
+    highestBeforePlayRef.current = getHighestUnlockedIndex(latest.progress);
+    setSaved(latest);
+    setNewlyUnlockedIndex(null);
+    setActiveLevelIndex(index);
+    setView('playing');
+  }, []);
+
+  const handleReturnToLobby = useCallback(() => {
+    const latest = loadSavedData();
+    const newHighest = getHighestUnlockedIndex(latest.progress);
+    const unlocked =
+      newHighest > highestBeforePlayRef.current && newHighest < TOTAL_LOBBY_LEVELS
+        ? newHighest
+        : null;
+    setSaved(latest);
+    setNewlyUnlockedIndex(unlocked);
+    setLobbyFocusIndex(unlocked != null ? Math.max(0, unlocked - 1) : activeLevelIndex);
+    setView('lobby');
+  }, [activeLevelIndex]);
+
+  const handleReturnToTitle = useCallback(() => {
+    const latest = loadSavedData();
+    setSaved(latest);
+    setNewlyUnlockedIndex(null);
+    setView('title');
+  }, []);
+
+  const handleToggleMuteLobby = useCallback(() => {
+    setSaved((prev) => {
+      const next = { ...prev, muted: !prev.muted };
+      sound.setMuted(next.muted);
+      persistSavedData(next);
+      return next;
+    });
+  }, []);
 
   return (
     <main className="relative w-full h-full overflow-hidden select-none">
-      {/* Isolated full-bleed canvas surface */}
-      <canvas
-        ref={canvasRef}
-        data-testid="game-canvas"
-        className="w-full h-full cursor-crosshair"
-        aria-label="Spannwerk Brückenbau-Spielfeld"
-      />
-
-      {snapshot && snapshot.screen === 'title' && (
-        <TitleScreen
-          onStart={() => engineRef.current?.startGame()}
-          onOpenLevels={() => setLevelsOpen(true)}
+      {view !== 'playing' ? (
+        <LobbyView
+          isTitleMode={view === 'title'}
+          progress={saved.progress}
+          muted={saved.muted}
+          initialFocusIndex={lobbyFocusIndex}
+          newlyUnlockedIndex={newlyUnlockedIndex}
+          onEnterLobby={handleEnterLobby}
+          onPlayLevel={handlePlayLevel}
+          onToggleMute={handleToggleMuteLobby}
         />
-      )}
-
-      {snapshot && snapshot.screen !== 'title' && (
-        <GameHud
-          snapshot={snapshot}
-          onSelectTool={(t) => engineRef.current?.setTool(t)}
-          onToggleSim={() => {
-            if (snapshot.mode === 'build') engineRef.current?.startSimulation();
-            else engineRef.current?.stopSimulation();
-          }}
-          onUndo={() => engineRef.current?.undo()}
-          onRedo={() => engineRef.current?.redo()}
-          onClear={() => engineRef.current?.clearBridge()}
-          onToggleStress={() => engineRef.current?.toggleStress()}
-          onToggleGrid={() => engineRef.current?.toggleGrid()}
-          onToggleGhost={() => engineRef.current?.toggleGhost()}
-          onLoadReference={() => engineRef.current?.loadReferenceBridge()}
-          onToggleSpeed={() => engineRef.current?.toggleSpeed()}
-          onToggleMute={() => engineRef.current?.toggleMute()}
-          onTogglePause={() => engineRef.current?.togglePause()}
-          onOpenLevels={() => setLevelsOpen(true)}
-        />
-      )}
-
-      {snapshot &&
-        (snapshot.screen === 'paused' ||
-          snapshot.screen === 'victory' ||
-          snapshot.screen === 'failed') &&
-        !levelsOpen && (
-          <OutcomeModal
-            snapshot={snapshot}
-            onResume={() => engineRef.current?.togglePause()}
-            onContinueBuild={() => engineRef.current?.stopSimulation()}
-            onRetrySim={() => engineRef.current?.startSimulation()}
-            onNextLevel={() => engineRef.current?.nextLevel()}
-            onOpenLevels={() => setLevelsOpen(true)}
-            onTitle={() => engineRef.current?.returnToTitle()}
+      ) : (
+        <>
+          {/* Isolated full-bleed 2D physics canvas */}
+          <canvas
+            ref={canvasRef}
+            data-testid="game-canvas"
+            className="w-full h-full cursor-crosshair"
+            aria-label="Spannwerk Brückenbau-Spielfeld"
           />
-        )}
 
-      {snapshot && levelsOpen && (
-        <LevelSelectModal
-          currentIndex={snapshot.levelIndex}
-          progress={snapshot.levelProgress}
-          onSelect={handleSelectLevel}
-          onClose={() => setLevelsOpen(false)}
-        />
+          {snapshot && (
+            <GameHud
+              snapshot={snapshot}
+              onSelectTool={(t) => engineRef.current?.setTool(t)}
+              onToggleSim={() => {
+                if (snapshot.mode === 'build') engineRef.current?.startSimulation();
+                else engineRef.current?.stopSimulation();
+              }}
+              onUndo={() => engineRef.current?.undo()}
+              onRedo={() => engineRef.current?.redo()}
+              onClear={() => engineRef.current?.clearBridge()}
+              onToggleStress={() => engineRef.current?.toggleStress()}
+              onToggleGrid={() => engineRef.current?.toggleGrid()}
+              onToggleGhost={() => engineRef.current?.toggleGhost()}
+              onLoadReference={() => engineRef.current?.loadReferenceBridge()}
+              onToggleSpeed={() => engineRef.current?.toggleSpeed()}
+              onToggleMute={() => engineRef.current?.toggleMute()}
+              onTogglePause={() => engineRef.current?.togglePause()}
+              onOpenLevels={handleReturnToLobby}
+            />
+          )}
+
+          {snapshot &&
+            (snapshot.screen === 'paused' ||
+              snapshot.screen === 'victory' ||
+              snapshot.screen === 'failed') && (
+              <OutcomeModal
+                snapshot={snapshot}
+                onResume={() => engineRef.current?.togglePause()}
+                onContinueBuild={() => engineRef.current?.stopSimulation()}
+                onRetrySim={() => engineRef.current?.startSimulation()}
+                onNextLevel={() => engineRef.current?.nextLevel()}
+                onOpenLevels={handleReturnToLobby}
+                onTitle={handleReturnToTitle}
+              />
+            )}
+        </>
       )}
     </main>
   );

@@ -59,6 +59,7 @@ export class BridgeGameEngine {
   private simSpeed: 1 | 2 = 1;
 
   private sim: SimState | null = null;
+  private simAccumulator: number = 0;
   private titleDemoSim: SimState | null = null;
   private titleDemoResetTimer: number = 0;
 
@@ -84,7 +85,11 @@ export class BridgeGameEngine {
   private nextIdCounter: number = 1;
   private lastHudEmit: number = 0;
 
-  constructor(canvas: HTMLCanvasElement, onHud: HudListener) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    onHud: HudListener,
+    options?: { initialLevelIndex?: number; startImmediately?: boolean }
+  ) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -97,13 +102,17 @@ export class BridgeGameEngine {
 
     // Check URL ?autostart=1
     const params = new URLSearchParams(window.location.search);
-    const autostart = params.get('autostart') === '1';
+    const autostart = options?.startImmediately || params.get('autostart') === '1';
+    const startIdx =
+      typeof options?.initialLevelIndex === 'number' ? options.initialLevelIndex : 0;
 
-    this.loadLevel(0, false);
-    this.startTitleDemo();
+    this.loadLevel(startIdx, false);
+    if (!autostart) {
+      this.startTitleDemo();
+    }
 
     if (autostart) {
-      this.startGame();
+      this.startGame(startIdx);
     } else {
       this.setScreen('title');
     }
@@ -325,6 +334,7 @@ export class BridgeGameEngine {
     this.movingNodeId = null;
     this.particles.clear();
     this.sim = createSimulation(this.level, this.blueprint);
+    this.simAccumulator = 0;
     this.mode = 'simulating';
     sound.playStartSim();
     this.emitHud(true);
@@ -333,6 +343,7 @@ export class BridgeGameEngine {
   public stopSimulation() {
     this.mode = 'build';
     this.sim = null;
+    this.simAccumulator = 0;
     this.outcome = null;
     this.pendingOutcome = null;
     this.outcomeDelay = 0;
@@ -805,10 +816,18 @@ export class BridgeGameEngine {
       if (this.hitstop > 0) {
         this.hitstop = Math.max(0, this.hitstop - dt);
       } else {
-        for (let step = 0; step < this.simSpeed; step++) {
-          stepSimulation(this.sim, 1 / 60);
+        const fixedStep = 1 / 60;
+        this.simAccumulator = Math.min(0.15, this.simAccumulator + dt * this.simSpeed);
+        let sub = 0;
+        while (this.simAccumulator >= fixedStep && sub < 8) {
+          stepSimulation(this.sim, fixedStep);
           this.processSimEvents(this.sim);
-          if (this.sim.status !== 'running') break;
+          this.simAccumulator -= fixedStep;
+          sub++;
+          if (this.sim.status !== 'running') {
+            this.simAccumulator = 0;
+            break;
+          }
         }
       }
 

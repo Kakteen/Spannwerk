@@ -100,14 +100,16 @@ export function GameHud({
         <div className="hud-panel pointer-events-auto rounded-xl px-3.5 py-2.5 flex items-center gap-4">
           <button
             type="button"
+            data-testid="hud-lobby-btn"
             onClick={onOpenLevels}
             className="hud-btn cursor-pointer text-left hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e3a52] rounded"
-            aria-label="Level wählen"
+            aria-label="Zur Lobby"
+            title="Zur Level-Straße"
           >
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#5c7388] leading-none whitespace-nowrap">
-              <Map className="w-3.5 h-3.5" />
+              <Map className="w-3.5 h-3.5 text-[#e0533c]" />
               <span className="tabular-nums">
-                Level {snapshot.levelIndex + 1}/{snapshot.totalLevels}
+                Lobby · Level {snapshot.levelIndex + 1}/{snapshot.totalLevels}
               </span>
             </div>
             <div className="font-display text-base font-bold text-[#142d42] leading-tight mt-0.5 whitespace-nowrap">

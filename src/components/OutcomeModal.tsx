@@ -49,7 +49,7 @@ export function OutcomeModal({
               onClick={onOpenLevels}
               className="hud-btn cursor-pointer px-4 py-2.5 rounded-lg bg-white border border-[#1e3a52]/15 hover:bg-[#f1f5f9] text-[#142d42] font-medium text-sm"
             >
-              Level wählen
+              Zur Lobby
             </button>
             <button
               type="button"
@@ -136,24 +136,22 @@ export function OutcomeModal({
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5 mt-5">
-            {outcome.hasNextLevel ? (
+            <button
+              type="button"
+              data-start="true"
+              onClick={onOpenLevels}
+              className="hud-btn flex-1 cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#e0533c] hover:bg-[#c8432e] text-white font-semibold text-sm whitespace-nowrap"
+            >
+              Zur Lobby
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            {outcome.hasNextLevel && (
               <button
                 type="button"
-                data-start="true"
                 onClick={onNextLevel}
-                className="hud-btn flex-1 cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#e0533c] hover:bg-[#c8432e] text-white font-semibold text-sm whitespace-nowrap"
+                className="hud-btn cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-[#1e3a52]/15 hover:bg-[#f1f5f9] text-[#142d42] font-medium text-sm whitespace-nowrap"
               >
-                Nächstes Level
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-start="true"
-                onClick={onOpenLevels}
-                className="hud-btn flex-1 cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#e0533c] hover:bg-[#c8432e] text-white font-semibold text-sm whitespace-nowrap"
-              >
-                Alle Level
+                Nächstes
               </button>
             )}
             <button
@@ -230,6 +228,13 @@ export function OutcomeModal({
           >
             <RotateCcw className="w-4 h-4" />
             Nochmal
+          </button>
+          <button
+            type="button"
+            onClick={onOpenLevels}
+            className="hud-btn cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-[#1e3a52]/15 hover:bg-[#f1f5f9] text-[#142d42] font-medium text-sm whitespace-nowrap"
+          >
+            Lobby
           </button>
         </div>
       </div>

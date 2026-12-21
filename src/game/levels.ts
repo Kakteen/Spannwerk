@@ -1,4 +1,7 @@
+import { generateExtraLevels, LEVEL_CHAPTERS } from './levelGenerator';
 import { BlueprintData, LevelDef, MaterialType, NodeData } from './types';
+
+export { LEVEL_CHAPTERS };
 
 /**
  * Helper to construct a clean truss blueprint with automatic node deduplication.
@@ -839,4 +842,5 @@ export const LEVELS: LevelDef[] = [
     solution: l6Solution,
     hint: 'Kombiniere Stahl-Obergurt, Mittelpfeiler und Seile vom Turm.',
   },
+  ...generateExtraLevels(),
 ];

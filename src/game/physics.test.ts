@@ -4,31 +4,31 @@ import { LEVELS } from './levels';
 import { createSimulation, stepSimulation } from './physics';
 import { calculateBridgeCost } from './rules';
 
-test('all 6 level reference solutions pass simulation under budget with zero breaks', () => {
+test('all 100 level reference solutions pass simulation under budget with zero breaks', () => {
+  assert.equal(LEVELS.length, 100, `Expected 100 levels, got ${LEVELS.length}`);
+  const failures: string[] = [];
+
   for (const level of LEVELS) {
     const cost = calculateBridgeCost(level.solution);
-    assert.ok(
-      cost <= level.budget,
-      `${level.name} solution cost $${cost} exceeds budget $${level.budget}`
-    );
+    if (cost > level.budget) {
+      failures.push(`L${level.index + 1} ${level.name}: cost $${cost} > budget $${level.budget}`);
+      continue;
+    }
 
     const sim = createSimulation(level, level.solution);
-    const maxSteps = 60 * 18; // 18 seconds simulated time
+    const maxSteps = 60 * 26; // allow longer 4-vehicle convoys to finish
     for (let i = 0; i < maxSteps && sim.status === 'running'; i++) {
       stepSimulation(sim, 1 / 60);
     }
 
-    assert.equal(
-      sim.status,
-      'victory',
-      `${level.name} failed (${sim.failReason ?? 'timeout'}) at t=${sim.time.toFixed(1)}s, broken=${sim.brokenCount}, maxStress=${(sim.maxStress * 100).toFixed(0)}%, arrived=${sim.vehiclesArrived}/${sim.vehicles.length}, vehicleXs=${sim.vehicles.map((v) => v.cx.toFixed(2)).join(',')}`
-    );
-    assert.equal(
-      sim.brokenCount,
-      0,
-      `${level.name} broke ${sim.brokenCount} members (maxStress=${(sim.maxStress * 100).toFixed(0)}%)`
-    );
+    if (sim.status !== 'victory' || sim.brokenCount > 0) {
+      failures.push(
+        `L${level.index + 1} ${level.name}: status=${sim.status} reason=${sim.failReason ?? 'timeout'} t=${sim.time.toFixed(1)}s broken=${sim.brokenCount} maxStress=${Math.round(sim.maxStress * 100)}% arrived=${sim.vehiclesArrived}/${sim.vehicles.length}`
+      );
+    }
   }
+
+  assert.equal(failures.length, 0, `${failures.length} levels failed:\n${failures.join('\n')}`);
 });
 
 test('empty bridge gap causes vehicle failure', () => {
