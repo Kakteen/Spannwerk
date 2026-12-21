@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Star, X } from 'lucide-react';
 import { LEVEL_CHAPTERS, LEVELS } from '../game/levels';
 import { formatCurrency } from '../game/rules';
-import { LevelProgress } from '../game/types';
+import { getLevelSeason, LevelProgress, SEASONS } from '../game/types';
 
 interface LevelSelectModalProps {
   currentIndex: number;
@@ -98,8 +98,19 @@ export function LevelSelectModal({
         {/* Active Chapter Heading & Prev/Next buttons */}
         <div className="flex items-center justify-between gap-3 mt-3.5 mb-2.5 shrink-0">
           <div className="min-w-0">
-            <div className="text-xs font-medium text-[#5c7388] tabular-nums">
-              Kapitel {chapter.index + 1} von {LEVEL_CHAPTERS.length} · Level {chapter.startIndex + 1}–{chapter.endIndex + 1}
+            <div className="flex items-center gap-2 text-xs font-medium text-[#5c7388] tabular-nums">
+              <span>
+                Kapitel {chapter.index + 1} von {LEVEL_CHAPTERS.length} · Level {chapter.startIndex + 1}–{chapter.endIndex + 1}
+              </span>
+              <span
+                className="font-semibold px-1.5 py-0.5 rounded text-[10px]"
+                style={{
+                  color: SEASONS[getLevelSeason(chapter.startIndex)].accentColor,
+                  backgroundColor: SEASONS[getLevelSeason(chapter.startIndex)].badgeBg,
+                }}
+              >
+                {SEASONS[getLevelSeason(chapter.startIndex)].name}
+              </span>
             </div>
             <h3 className="font-display text-lg font-semibold text-[#142d42] truncate">
               {chapter.name}
@@ -150,6 +161,9 @@ export function LevelSelectModal({
                     </div>
                     <div className="font-display text-base font-semibold text-[#142d42] mt-0.5 truncate">
                       {lvl.name}
+                    </div>
+                    <div className="text-[11px] text-[#5c7388] truncate mt-0.5">
+                      {lvl.subtitle}
                     </div>
                   </div>
                   <div

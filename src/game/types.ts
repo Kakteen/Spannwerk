@@ -74,10 +74,63 @@ export interface TreeProp {
   variant: 0 | 1 | 2;
 }
 
+export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export interface SeasonInfo {
+  id: SeasonType;
+  name: string;
+  subtitle: string;
+  levelRange: string;
+  accentColor: string;
+  badgeBg: string;
+}
+
+export const SEASONS: Record<SeasonType, SeasonInfo> = {
+  spring: {
+    id: 'spring',
+    name: 'Frühling',
+    subtitle: 'Blühende Wiesen & Schmelzwasserbäche',
+    levelRange: 'Level 1–25',
+    accentColor: '#16a34a',
+    badgeBg: 'rgba(22, 163, 74, 0.12)',
+  },
+  summer: {
+    id: 'summer',
+    name: 'Sommer',
+    subtitle: 'Sonnige Canyons & Tiefe Flusstäler',
+    levelRange: 'Level 26–50',
+    accentColor: '#ea580c',
+    badgeBg: 'rgba(234, 88, 12, 0.12)',
+  },
+  autumn: {
+    id: 'autumn',
+    name: 'Herbst',
+    subtitle: 'Goldene Wälder & Stürmische Schluchten',
+    levelRange: 'Level 51–75',
+    accentColor: '#d97706',
+    badgeBg: 'rgba(217, 119, 6, 0.12)',
+  },
+  winter: {
+    id: 'winter',
+    name: 'Winter',
+    subtitle: 'Verschneite Gipfel & Eisige Abgründe',
+    levelRange: 'Level 76–100',
+    accentColor: '#2563eb',
+    badgeBg: 'rgba(37, 99, 235, 0.12)',
+  },
+};
+
+export function getLevelSeason(levelIndex: number): SeasonType {
+  if (levelIndex < 25) return 'spring';
+  if (levelIndex < 50) return 'summer';
+  if (levelIndex < 75) return 'autumn';
+  return 'winter';
+}
+
 export interface LevelDef {
   id: string;
-  levelNumber: number;
   index: number;
+  season: SeasonType;
   name: string;
   subtitle: string;
   budget: number;
@@ -221,7 +274,6 @@ export interface LevelProgress {
 }
 
 export interface SavedData {
-  levelSystemVersion?: string;
   progress: Record<string, LevelProgress>;
   blueprints: Record<string, BlueprintData>;
   muted: boolean;
@@ -232,6 +284,7 @@ export interface HudSnapshot {
   mode: PlayMode;
   levelIndex: number;
   totalLevels: number;
+  season: SeasonType;
   levelName: string;
   levelSubtitle: string;
   levelHint: string;

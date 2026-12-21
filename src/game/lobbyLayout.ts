@@ -1,4 +1,4 @@
-import { LEVEL_CHAPTERS } from './levels';
+import { LEVEL_CHAPTERS } from './levelGenerator';
 import { LevelProgress } from './types';
 
 export const TOTAL_LOBBY_LEVELS = 100;
@@ -48,16 +48,20 @@ export interface BiomePalette {
 }
 
 export const CHAPTER_BIOMES: BiomePalette[] = [
-  { grass: 0x6fb057, hill: 0x5c9648, accent: 0xe0533c, tree: 0x3b7a49 }, // Wiesen & Bäche
-  { grass: 0x63a86b, hill: 0x4e8c58, accent: 0x2b7a78, tree: 0x2f6d52 }, // Flusstal
-  { grass: 0x8ea35a, hill: 0x7d806e, accent: 0xc27b3c, tree: 0x476b43 }, // Felsenschlucht
-  { grass: 0x66a382, hill: 0x578287, accent: 0x366ea6, tree: 0x35645e }, // Kabeltürme
-  { grass: 0x99a36a, hill: 0x7c858c, accent: 0xd98a2b, tree: 0x4b6b47 }, // Industriegebiet
-  { grass: 0x5ea38e, hill: 0x518391, accent: 0x3d73a3, tree: 0x2f6659 }, // Doppelquerung
-  { grass: 0x7fa663, hill: 0x697f85, accent: 0xb85e3c, tree: 0x3f6e49 }, // Zwillingspfeiler
-  { grass: 0x7b9e7e, hill: 0x6b7c91, accent: 0x4c6896, tree: 0x345952 }, // Hochbrücke
-  { grass: 0x84a89c, hill: 0x7f8fa3, accent: 0x4773a3, tree: 0x2d5b5a }, // Alpenpass
-  { grass: 0x75aa7c, hill: 0x6d7d96, accent: 0xd49a1e, tree: 0x33694e }, // Meisterwerke
+  // Frühling (Levels 1–25: Chapters 0, 1, 2)
+  { grass: 0x6fb057, hill: 0x5c9648, accent: 0x16a34a, tree: 0x3b7a49 }, // Ch 0: Wiesen & Bäche (Frühling)
+  { grass: 0x63a86b, hill: 0x4e8c58, accent: 0x2b7a78, tree: 0x2f6d52 }, // Ch 1: Flusstal (Frühling)
+  { grass: 0x6fb562, hill: 0x589b4f, accent: 0x16a34a, tree: 0x347c47 }, // Ch 2: Felsenschlucht (Frühling Übergang)
+  // Sommer (Levels 26–50: Chapters 3, 4)
+  { grass: 0x5fa368, hill: 0x4d8955, accent: 0x2563eb, tree: 0x1d5e38 }, // Ch 3: Kabeltürme (Sommer)
+  { grass: 0x76a858, hill: 0x5c8e44, accent: 0xea580c, tree: 0x245e35 }, // Ch 4: Industriegebiet (Sommer)
+  // Herbst (Levels 51–75: Chapters 5, 6, 7)
+  { grass: 0xb48b37, hill: 0x876126, accent: 0xd97706, tree: 0xd97706 }, // Ch 5: Doppelquerung (Herbst)
+  { grass: 0xa67431, hill: 0x7a4d1f, accent: 0xdc2626, tree: 0xc2410c }, // Ch 6: Zwillingspfeiler (Herbst)
+  { grass: 0x9c693a, hill: 0x6f4526, accent: 0xb45309, tree: 0xb45309 }, // Ch 7: Hochbrücke (Herbst Übergang)
+  // Winter (Levels 76–100: Chapters 8, 9)
+  { grass: 0xd8e4ef, hill: 0x8a9ead, accent: 0x3b82f6, tree: 0x274338 }, // Ch 8: Alpenpass (Winter)
+  { grass: 0xeaf2f8, hill: 0x9db1c3, accent: 0x1d4ed8, tree: 0x1d362d }, // Ch 9: Meisterwerke (Winter)
 ];
 
 /**

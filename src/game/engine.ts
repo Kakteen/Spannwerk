@@ -28,6 +28,7 @@ import {
   SimState,
   ToolType,
   Vec2,
+  getLevelSeason,
 } from './types';
 
 type HudListener = (snapshot: HudSnapshot) => void;
@@ -915,6 +916,7 @@ export class BridgeGameEngine {
       mode: this.mode,
       levelIndex: this.levelIndex,
       totalLevels: LEVELS.length,
+      season: lvl.season ?? getLevelSeason(this.levelIndex),
       levelName: lvl.name,
       levelSubtitle: lvl.subtitle,
       levelHint: lvl.hint,

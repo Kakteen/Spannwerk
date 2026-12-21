@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { MATERIALS } from '../game/materials';
 import { formatCurrency } from '../game/rules';
-import { HudSnapshot, MaterialType, ToolType } from '../game/types';
+import { HudSnapshot, MaterialType, SEASONS, ToolType } from '../game/types';
 
 interface GameHudProps {
   snapshot: HudSnapshot;
@@ -91,6 +91,7 @@ export function GameHud({
 }: GameHudProps) {
   const isBuild = snapshot.mode === 'build';
   const budgetPct = Math.min(100, Math.round((snapshot.cost / Math.max(1, snapshot.budget)) * 100));
+  const seasonInfo = SEASONS[snapshot.season];
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
@@ -109,7 +110,14 @@ export function GameHud({
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#5c7388] leading-none whitespace-nowrap">
               <Map className="w-3.5 h-3.5 text-[#e0533c]" />
               <span className="tabular-nums">
-                Lobby · Level {snapshot.levelIndex + 1}/{snapshot.totalLevels}
+                Level {snapshot.levelIndex + 1}/{snapshot.totalLevels}
+              </span>
+              <span className="text-[#5c7388]/40">·</span>
+              <span
+                className="font-semibold px-1.5 py-0.5 rounded text-[10px]"
+                style={{ color: seasonInfo.accentColor, backgroundColor: seasonInfo.badgeBg }}
+              >
+                {seasonInfo.name}
               </span>
             </div>
             <div className="font-display text-base font-bold text-[#142d42] leading-tight mt-0.5 whitespace-nowrap">
