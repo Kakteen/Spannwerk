@@ -1,6 +1,8 @@
 export type MaterialType = 'road' | 'wood' | 'steel' | 'cable';
 
-export type ToolType = MaterialType | 'erase' | 'move';
+export type HydraulicToolType = 'hydraulic' | 'hydraulicSupport';
+
+export type ToolType = MaterialType | HydraulicToolType | 'erase' | 'move';
 
 export type GameScreen = 'title' | 'playing' | 'paused' | 'victory' | 'failed';
 
@@ -42,6 +44,8 @@ export interface MemberData {
 export interface BlueprintData {
   nodes: NodeData[];
   members: MemberData[];
+  /** Optional player-placed or starter hydraulic cylinders/supports */
+  hydraulics?: HydraulicActuatorDef[];
 }
 
 export interface VehicleSpec {
@@ -258,6 +262,16 @@ export interface HydraulicActuatorDef {
   compliance?: number;
   /** Optional counterweight mass (kg) reducing effective lifting load */
   counterweightKg?: number;
+  /** Optional control mode: 'auto' follows timeline, 'manual' responds to player controls */
+  controlMode?: 'auto' | 'manual';
+  /** Optional initial manual target position (0..1) */
+  manualTarget?: number;
+  /** Optional max stroke speed (m/s) for smooth manual movement */
+  maxSpeed?: number;
+  /** True when actuator belongs to a fixed level mechanism and cannot be erased */
+  locked?: boolean;
+  /** Optional build category for player-placed actuators */
+  hydraulicCategory?: 'cylinder' | 'support';
 }
 
 export interface PivotDef {
@@ -472,6 +486,12 @@ export interface SimHydraulic {
   phase: HydraulicPhase;
   overloadTime: number;
   failed: boolean;
+  /** Active control mode during simulation */
+  controlMode: 'auto' | 'manual';
+  /** Normalized manual target position (0..1) when controlMode === 'manual' */
+  manualTarget: number;
+  /** Temporary elastic/yielding sag offset (meters) under overload */
+  sagOffset: number;
 }
 
 export interface SimWheel {
@@ -560,6 +580,25 @@ export interface SavedData {
   muted: boolean;
 }
 
+export interface HudHydraulicItem {
+  id: string;
+  label: string;
+  kind: HydraulicKind;
+  length: number;
+  minLength: number;
+  maxLength: number;
+  retractedLength: number;
+  extendedLength: number;
+  position: number;
+  targetPosition: number;
+  loadRatio: number;
+  phase: HydraulicPhase;
+  failed: boolean;
+  sagging: boolean;
+  controlMode: 'auto' | 'manual';
+  isSupport: boolean;
+}
+
 export interface HudSnapshot {
   screen: GameScreen;
   mode: PlayMode;
@@ -608,6 +647,8 @@ export interface HudSnapshot {
   hydraulicLoad: number;
   hydraulicPhase?: HydraulicPhase;
   hydraulicOverloaded: boolean;
+  /** Per-actuator live telemetry and interactive control state */
+  hydraulics: HudHydraulicItem[];
   /** Concise critical warning message if deck/hydraulics/water are critical */
   criticalWarning: string | null;
   /** Camera zoom percentage (100 = fit) */

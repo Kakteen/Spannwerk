@@ -124,6 +124,7 @@ export default function App() {
     const newHighest = getHighestUnlockedIndex(latest.progress);
     const unlocked =
       activeLevelIndex >= 0 &&
+      activeLevelIndex < TOTAL_LOBBY_LEVELS &&
       newHighest > highestBeforePlayRef.current &&
       newHighest < TOTAL_LOBBY_LEVELS
         ? newHighest
@@ -201,6 +202,9 @@ export default function App() {
               onZoomIn={() => engineRef.current?.zoomBy(1.18)}
               onZoomOut={() => engineRef.current?.zoomBy(1 / 1.18)}
               onResetCamera={() => engineRef.current?.fitCamera()}
+              onSetHydraulicTarget={(id, target01) => engineRef.current?.setHydraulicTarget(id, target01)}
+              onResetHydraulicAuto={(id) => engineRef.current?.resetHydraulicAuto(id)}
+              onNudgeAllHydraulics={(delta01) => engineRef.current?.nudgeAllHydraulics(delta01)}
             />
           )}
 

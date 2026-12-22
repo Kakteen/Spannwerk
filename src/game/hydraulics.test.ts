@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LEVELS } from './levels';
-import { createSimulation, evaluateWaterLevel, sampleTerrainY, stepSimulation } from './physics';
-import { LevelDef } from './types';
+import {
+  HYDRAULIC_LEVEL_BASE_INDEX,
+  HYDRAULIC_LEVEL_COUNT,
+  HYDRAULIC_LEVELS,
+  LEVELS,
+  getLevelById,
+  getLevelByIndex,
+  getLevelByNumber,
+} from './levels';
+import {
+  createSimulation,
+  evaluateWaterLevel,
+  sampleTerrainY,
+  setHydraulicTarget,
+  stepSimulation,
+} from './physics';
+import { calculateBridgeCost, findHydraulicAt, pruneOrphanNodes, validateHydraulic } from './rules';
+import { BlueprintData, LevelDef } from './types';
 
 test('sampleTerrainY interpolates sloped approach roads accurately', () => {
   const segs = [
@@ -136,3 +151,139 @@ test('all 10 chapters match modernized campaign progression and hydraulic levels
   assert.ok(dynamicWaterLevels.length >= 5, `Expected >=5 dynamic water levels, got ${dynamicWaterLevels.length}`);
   assert.ok(slopedLevels.length >= 15, `Expected >=15 sloped elevation levels, got ${slopedLevels.length}`);
 });
+
+test('all 10 dedicated hydraulic levels exist, resolve by id/index/number, pass under budget, and require hydraulics', () => {
+  assert.equal(HYDRAULIC_LEVELS.length, 10);
+  assert.equal(HYDRAULIC_LEVEL_COUNT, 10);
+
+  for (let i = 0; i < HYDRAULIC_LEVELS.length; i++) {
+    const lvl = HYDRAULIC_LEVELS[i];
+    assert.equal(lvl.id, `hyd_${i + 1}`);
+    assert.equal(lvl.index, HYDRAULIC_LEVEL_BASE_INDEX + i);
+    assert.equal(getLevelByIndex(lvl.index).id, lvl.id);
+    assert.equal(getLevelById(lvl.id)?.id, lvl.id);
+    assert.equal(getLevelByNumber(101 + i)?.id, lvl.id);
+    assert.ok(lvl.hydraulics && lvl.hydraulics.length > 0, `${lvl.name} must include hydraulics`);
+
+    const cost = calculateBridgeCost(lvl.solution);
+    assert.ok(cost <= lvl.budget, `${lvl.name} solution cost ${cost} exceeds budget ${lvl.budget}`);
+
+    // 1. With hydraulics active -> MUST reach victory cleanly with 0 breaks
+    const sim = createSimulation(lvl, lvl.solution);
+    for (let f = 0; f < 60 * 28 && sim.status === 'running'; f++) {
+      stepSimulation(sim, 1 / 60);
+    }
+    assert.equal(
+      sim.status,
+      'victory',
+      `${lvl.name} (${lvl.id}) failed with hydraulics: reason=${sim.failReason ?? 'timeout'}, t=${sim.time.toFixed(1)}, arrived=${sim.vehiclesArrived}/${sim.vehicles.length}, broken=${sim.brokenCount}, maxStress=${sim.maxStress.toFixed(2)}, maxHLoad=${sim.maxHydraulicLoad.toFixed(2)}`
+    );
+    assert.equal(sim.brokenCount, 0, `${lvl.name} had ${sim.brokenCount} breaks`);
+
+    // 2. Without hydraulics -> MUST NOT succeed (proving hydraulics are genuinely required!)
+    const noHydLvl: LevelDef = { ...lvl, hydraulics: [] };
+    const simNoHyd = createSimulation(noHydLvl, lvl.solution);
+    for (let f = 0; f < 60 * 14 && simNoHyd.status === 'running'; f++) {
+      stepSimulation(simNoHyd, 1 / 60);
+    }
+    assert.notEqual(
+      simNoHyd.status,
+      'victory',
+      `${lvl.name} (${lvl.id}) must require hydraulics and not win without them`
+    );
+  }
+});
+
+test('manual hydraulic target control moves smoothly without teleporting and respects bounds', () => {
+  const lvl = HYDRAULIC_LEVELS[0]; // Der erste Hub
+  const sim = createSimulation(lvl, lvl.solution);
+  const h = sim.hydraulics[0];
+  const initialLen = h.actualLength;
+
+  setHydraulicTarget(sim, 'all', 1.0);
+  assert.equal(h.controlMode, 'manual');
+  assert.equal(h.manualTarget, 1.0);
+
+  // After a single frame, motion must be smooth/incremental (never instant jump to full extension)
+  stepSimulation(sim, 1 / 60, { allowEnd: false });
+  const delta1 = Math.abs(h.currentTargetLength - initialLen);
+  assert.ok(delta1 < 0.25, `Cylinder jumped too abruptly on frame 1: delta=${delta1}`);
+
+  // After ~2.5s, cylinder should reach near-full extension
+  for (let i = 0; i < 60 * 3; i++) {
+    stepSimulation(sim, 1 / 60, { allowEnd: false });
+  }
+  assert.ok(h.position >= 0.9, `Expected manual target 1.0 to extend cylinder >=90%, got ${h.position}`);
+
+  // Retract smoothly back down
+  setHydraulicTarget(sim, h.def.id, 0.0);
+  for (let i = 0; i < 60 * 3; i++) {
+    stepSimulation(sim, 1 / 60, { allowEnd: false });
+  }
+  assert.ok(h.position <= 0.1, `Expected manual target 0.0 to retract cylinder <=10%, got ${h.position}`);
+});
+
+test('player-placed blueprint hydraulics calculate cost, validate length, retain nodes, and drive physics', () => {
+  const a = { id: 'p_a', x: 0, y: 3.0, fixed: true };
+  const b = { id: 'p_b', x: 0, y: 1.0, fixed: false };
+  const vOk = validateHydraulic(a, b, 'hydraulic', [], a.id, b.id);
+  assert.equal(vOk.ok, true);
+  assert.ok(vOk.cost > 500);
+
+  const vShort = validateHydraulic({ x: 0, y: 0 }, { x: 0, y: 0.3 }, 'hydraulic', []);
+  assert.equal(vShort.ok, false);
+  assert.equal(vShort.reason, 'too-short');
+
+  const bp: BlueprintData = {
+    nodes: [a, b],
+    members: [],
+    hydraulics: [
+      {
+        id: 'uh_1',
+        label: 'Testzylinder',
+        kind: 'lift',
+        hydraulicCategory: 'cylinder',
+        anchorId: 'p_a',
+        targetId: 'p_b',
+        minLength: 1.0,
+        maxLength: 5.0,
+        retractedLength: 2.0,
+        extendedLength: 3.5,
+        startTime: 0,
+        duration: 1.5,
+        maxForce: 85000,
+      },
+    ],
+  };
+
+  assert.ok(calculateBridgeCost(bp) > 0, 'Blueprint with player hydraulic must have positive cost');
+  const pruned = pruneOrphanNodes(bp);
+  assert.equal(pruned.nodes.length, 2, 'pruneOrphanNodes must keep nodes connected to hydraulics');
+  assert.equal(findHydraulicAt({ x: 0.05, y: 2.0 }, bp)?.id, 'uh_1');
+
+  const dummyLevel: LevelDef = { ...HYDRAULIC_LEVELS[0], hydraulics: [] };
+  const sim = createSimulation(dummyLevel, bp);
+  assert.equal(sim.hydraulics.length, 1, 'Simulation must instantiate player-placed blueprint hydraulics');
+  const startY = sim.nodes[1].y;
+  for (let i = 0; i < 60 * 2; i++) {
+    stepSimulation(sim, 1 / 60, { allowEnd: false });
+  }
+  assert.ok(sim.nodes[1].y < startY - 0.8, `Player cylinder must lift target node upward: ${startY} -> ${sim.nodes[1].y}`);
+});
+
+test('overloaded hydraulic cylinder exhibits physical sag before hard failure', () => {
+  const baseLvl = HYDRAULIC_LEVELS[0];
+  const weakLvl: LevelDef = {
+    ...baseLvl,
+    hydraulics: baseLvl.hydraulics!.map((h) => ({ ...h, maxForce: 4500 })),
+  };
+  const sim = createSimulation(weakLvl, weakLvl.solution);
+  let sawSag = false;
+  for (let i = 0; i < 60 * 6; i++) {
+    stepSimulation(sim, 1 / 60, { allowEnd: false });
+    if (sim.hydraulics.some((h) => h.sagOffset > 0.003)) sawSag = true;
+  }
+  assert.equal(sawSag, true, 'Overloaded cylinder must sag under load before tripping');
+  assert.ok(sim.hydraulics.some((h) => h.failed), 'Sustained overload must fail cylinder');
+});
+

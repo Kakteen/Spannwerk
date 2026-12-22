@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Cog,
   Lock,
   Navigation,
   Play,
@@ -12,7 +13,13 @@ import {
   X,
 } from 'lucide-react';
 import { LEVEL_CHAPTERS } from '../game/levelGenerator';
-import { LEVELS, SECRET_LEVEL, SECRET_LEVEL_INDEX } from '../game/levels';
+import {
+  HYDRAULIC_LEVEL_BASE_INDEX,
+  HYDRAULIC_LEVELS,
+  LEVELS,
+  SECRET_LEVEL,
+  SECRET_LEVEL_INDEX,
+} from '../game/levels';
 import {
   LEVEL_STATIONS,
   SECRET_STATION,
@@ -50,13 +57,32 @@ export function LobbyView({
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [approxLevel, setApproxLevel] = useState<number>(() => {
     if (initialFocusIndex === SECRET_LEVEL_INDEX) return 1;
+    if (typeof initialFocusIndex === 'number' && initialFocusIndex >= HYDRAULIC_LEVEL_BASE_INDEX) {
+      return getHighestUnlockedIndex(progress) + 1;
+    }
     const idx =
       typeof initialFocusIndex === 'number'
         ? initialFocusIndex
         : getHighestUnlockedIndex(progress);
-    return idx + 1;
+    return Math.min(LEVELS.length, Math.max(1, idx + 1));
   });
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [hydModalOpen, setHydModalOpen] = useState(() => {
+    return typeof initialFocusIndex === 'number' && initialFocusIndex >= HYDRAULIC_LEVEL_BASE_INDEX;
+  });
+
+  const hydStats = useMemo(() => {
+    let completed = 0;
+    let totalStars = 0;
+    for (const lvl of HYDRAULIC_LEVELS) {
+      const p = progress[lvl.id];
+      if (p?.completed) {
+        completed++;
+        totalStars += p.stars;
+      }
+    }
+    return { completed, totalStars };
+  }, [progress]);
 
   const stats = useMemo(() => {
     let completed = 0;
@@ -248,8 +274,29 @@ export function LobbyView({
               </div>
             </div>
 
-            {/* Top-right: Camera & Audio utilities */}
+            {/* Top-right: Hydraulic Pack, Camera & Audio utilities */}
             <div className="hud-panel pointer-events-auto rounded-xl p-1 flex items-center gap-0.5">
+              <button
+                type="button"
+                data-testid="lobby-hydraulics-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setHydModalOpen((v) => !v);
+                }}
+                aria-label="Hydraulik-Level öffnen"
+                title="10 Hydraulik-Speziallevel"
+                className={`hud-btn cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                  hydModalOpen
+                    ? 'bg-[#163047] text-white'
+                    : 'text-[#b45309] bg-[#f59e0b]/14 hover:bg-[#f59e0b]/25'
+                }`}
+              >
+                <Cog className="w-3.5 h-3.5" />
+                <span>Hydraulik</span>
+                <span className={`font-mono text-[10px] ${hydModalOpen ? 'text-amber-300' : 'text-[#92400e]'}`}>
+                  {hydStats.completed}/{HYDRAULIC_LEVELS.length}
+                </span>
+              </button>
               <button
                 type="button"
                 data-testid="lobby-jump-current"
@@ -258,6 +305,7 @@ export function LobbyView({
                   const cur = getHighestUnlockedIndex(progress);
                   controllerRef.current?.jumpToCurrent();
                   setSelectedIndex(cur);
+                  setHydModalOpen(false);
                 }}
                 aria-label="Zum aktuellen Level"
                 title="Zum aktuellen Level"
@@ -280,6 +328,105 @@ export function LobbyView({
               </button>
             </div>
           </div>
+
+          {/* Hydraulic Pack Level Select Modal */}
+          {hydModalOpen && (
+            <div
+              className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 pointer-events-auto bg-[#0c2032]/45 backdrop-blur-[2px]"
+              onClick={() => setHydModalOpen(false)}
+            >
+              <div
+                role="dialog"
+                aria-label="Hydraulik-Level Auswahl"
+                data-testid="hydraulics-modal"
+                onClick={(e) => e.stopPropagation()}
+                className="hud-panel w-full max-w-3xl max-h-[82vh] rounded-2xl p-4 sm:p-5 flex flex-col shadow-[0_24px_54px_rgba(12,32,50,0.42)]"
+              >
+                <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#1e3a52]/12">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#b45309]">
+                      <Cog className="w-4 h-4" />
+                      <span>Hydraulik-Spezial · {HYDRAULIC_LEVELS.length} Level</span>
+                    </div>
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-[#142d42] leading-tight mt-0.5">
+                      Hub-, Klapp- &amp; Höhenmechanik
+                    </h2>
+                    <p className="text-xs text-[#52697e] mt-0.5">
+                      {hydStats.completed} / {HYDRAULIC_LEVELS.length} geschafft · {hydStats.totalStars} Sterne · Eigene Zylinder &amp; Stützen baubar
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHydModalOpen(false)}
+                    aria-label="Schließen"
+                    className="hud-btn cursor-pointer p-1.5 rounded-lg text-[#5c7388] hover:bg-[#1e3a52]/8"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="mt-3 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 pr-1">
+                  {HYDRAULIC_LEVELS.map((lvl, i) => {
+                    const p = progress[lvl.id];
+                    const elevDelta = lvl.elevation ? Math.abs(lvl.elevation.leftY - lvl.elevation.rightY) : 0;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        data-testid={`hyd-level-card-${i + 1}`}
+                        onClick={() => onPlayLevel(HYDRAULIC_LEVEL_BASE_INDEX + i)}
+                        className="hud-btn cursor-pointer text-left rounded-xl p-3 border border-[#1e3a52]/12 bg-white/75 hover:bg-white hover:border-[#f59e0b]/70 transition flex flex-col gap-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-[10px] font-mono font-semibold text-[#b45309]">
+                              <span>H{i + 1}</span>
+                              <span>·</span>
+                              <span>{lvl.archetype ?? 'Hydraulik'}</span>
+                              {elevDelta >= 0.2 && (
+                                <>
+                                  <span>·</span>
+                                  <span className="text-[#0369a1]">Δ{elevDelta.toFixed(1).replace('.', ',')}m</span>
+                                </>
+                              )}
+                            </div>
+                            <div className="font-display text-base font-bold text-[#142d42] leading-tight truncate mt-0.5">
+                              {lvl.name}
+                            </div>
+                          </div>
+                          {p?.completed ? (
+                            <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
+                              {[1, 2, 3].map((s) => (
+                                <Star
+                                  key={s}
+                                  className={`w-3.5 h-3.5 ${
+                                    p.stars >= s
+                                      ? 'fill-[#f2a900] text-[#c78600]'
+                                      : 'text-[#1e3a52]/20'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#f59e0b]/15 text-[#92400e] shrink-0">
+                              Stufe {lvl.difficulty ?? i + 1}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#52697e] leading-snug line-clamp-1">
+                          {lvl.subtitle}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] font-mono text-[#335069] pt-1 border-t border-[#1e3a52]/8">
+                          <span>{formatCurrency(lvl.budget)}</span>
+                          <span>{lvl.hydraulics?.length ?? 0} Zylinder · {lvl.vehicles.length} Fzg.</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Floating Level Preview Card */}
           {selectedLevel && selectedStation && selectedIndex != null && (

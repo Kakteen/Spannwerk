@@ -147,17 +147,84 @@ export function evaluateWaterLevel(
   };
 }
 
+function getHydraulicSpan(h: SimHydraulic): { startLen: number; endLen: number } {
+  const { minLength, maxLength, extendedLength } = h.def;
+  const startLen = Math.max(minLength, Math.min(maxLength, h.startLength));
+  const endLen = Math.max(minLength, Math.min(maxLength, extendedLength));
+  return { startLen, endLen };
+}
+
+/**
+ * Switches one or all hydraulic actuators to manual mode and smoothly targets `target01` (0..1).
+ * The solver slew-rate limits actual cylinder travel per substep so motion stays fluid and jerk-free.
+ */
+export function setHydraulicTarget(
+  sim: SimState,
+  id: string | 'all',
+  target01: number
+): boolean {
+  const clamped = Math.max(0, Math.min(1, target01));
+  let changed = false;
+  for (const h of sim.hydraulics) {
+    if (id !== 'all' && h.def.id !== id) continue;
+    if (h.failed) continue;
+    h.controlMode = 'manual';
+    h.manualTarget = clamped;
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * Returns one or all hydraulic actuators to automatic timeline mode.
+ */
+export function resetHydraulicAuto(sim: SimState, id: string | 'all' = 'all'): void {
+  for (const h of sim.hydraulics) {
+    if (id !== 'all' && h.def.id !== id) continue;
+    if (h.failed) continue;
+    h.controlMode = 'auto';
+  }
+}
+
 function evaluateHydraulicTarget(
   h: SimHydraulic,
-  t: number
+  t: number,
+  subDt: number = 0
 ): { targetLen: number; position: number; phase: HydraulicPhase } {
-  const { startTime, duration, holdDuration = 0, cycle = false, minLength, maxLength, extendedLength } = h.def;
-  const startLen = h.startLength;
-  const endLen = Math.max(minLength, Math.min(maxLength, extendedLength));
+  const { startTime, duration, holdDuration = 0, cycle = false } = h.def;
+  const { startLen, endLen } = getHydraulicSpan(h);
   const dur = Math.max(0.15, duration);
+  const span = endLen - startLen;
 
   if (h.failed) {
     return { targetLen: h.actualLength, position: h.position, phase: 'failed' };
+  }
+
+  // Manual live control: smooth slew-rate limited stroke toward manualTarget
+  if (h.controlMode === 'manual') {
+    const desiredLen = startLen + span * h.manualTarget;
+    const defaultSpeed = Math.max(0.55, Math.abs(span) / Math.max(0.45, dur));
+    const maxSpeed = h.def.maxSpeed ?? defaultSpeed;
+    let nextLen = h.currentTargetLength;
+    if (subDt > 0) {
+      const diff = desiredLen - nextLen;
+      const maxStep = maxSpeed * subDt;
+      if (Math.abs(diff) <= maxStep) {
+        nextLen = desiredLen;
+      } else {
+        nextLen += Math.sign(diff) * maxStep;
+      }
+    }
+    const pos = Math.abs(span) < 1e-4 ? h.manualTarget : Math.max(0, Math.min(1, (nextLen - startLen) / span));
+    const moving = Math.abs(desiredLen - nextLen) > 0.008;
+    let phase: HydraulicPhase = 'holding';
+    if (moving) {
+      const extending = (desiredLen - nextLen) * (span >= 0 ? 1 : -1) > 0;
+      phase = extending ? 'extending' : 'retracting';
+    } else if (pos <= 0.01) {
+      phase = 'idle';
+    }
+    return { targetLen: nextLen, position: pos, phase };
   }
 
   if (t < startTime) {
@@ -168,7 +235,7 @@ function evaluateHydraulicTarget(
   if (elapsed <= dur) {
     const p = smoothstep(elapsed / dur);
     return {
-      targetLen: startLen + (endLen - startLen) * p,
+      targetLen: startLen + span * p,
       position: p,
       phase: 'extending',
     };
@@ -182,7 +249,7 @@ function evaluateHydraulicTarget(
   if (retElapsed <= dur) {
     const p = 1 - smoothstep(retElapsed / dur);
     return {
-      targetLen: startLen + (endLen - startLen) * p,
+      targetLen: startLen + span * p,
       position: p,
       phase: 'retracting',
     };
@@ -289,9 +356,13 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     }
   }
 
-  // Initialize real hydraulic actuators between referenced nodes
+  // Initialize real hydraulic actuators from BOTH level definitions and player blueprint (dedup by id)
   const hydraulics: SimHydraulic[] = [];
-  for (const hDef of level.hydraulics ?? []) {
+  const seenHydIds = new Set<string>();
+  const combinedHydDefs = [...(level.hydraulics ?? []), ...(blueprint.hydraulics ?? [])];
+  for (const hDef of combinedHydDefs) {
+    if (seenHydIds.has(hDef.id)) continue;
+    seenHydIds.add(hDef.id);
     const aIndex = idToIndex.get(hDef.anchorId);
     const bIndex = idToIndex.get(hDef.targetId);
     if (aIndex === undefined || bIndex === undefined || aIndex === bIndex) continue;
@@ -302,6 +373,8 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
       hDef.minLength,
       Math.min(hDef.maxLength, hDef.retractedLength ?? initialDist)
     );
+    const mode = hDef.controlMode ?? 'auto';
+    const initialManualTarget = Math.max(0, Math.min(1, hDef.manualTarget ?? 0));
     hydraulics.push({
       def: hDef,
       aIndex,
@@ -317,6 +390,9 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
       phase: 'idle',
       overloadTime: 0,
       failed: false,
+      controlMode: mode,
+      manualTarget: initialManualTarget,
+      sagOffset: 0,
     });
   }
 
@@ -462,9 +538,11 @@ function solveWheelOnSegment(
     applyToEndpoints(ux * pushA, uy * pushA, ux * pushB, uy * pushB);
   }
 
-  // Match vertical motion of lifting/bascule bridge decks softly so wheels stay seated
-  if (surfaceVy < 0 && wheel.vy > surfaceVy) {
-    wheel.vy = wheel.vy * 0.5 + surfaceVy * 0.5;
+  // Match vertical motion of lifting/bascule bridge decks tightly so wheels never slip through rising platforms
+  if (surfaceVy < -0.05 && wheel.vy > surfaceVy) {
+    wheel.vy = wheel.vy * 0.25 + surfaceVy * 0.75;
+  } else if (surfaceVy > 0.05 && wheel.vy < surfaceVy && normalDot > 0.5) {
+    wheel.vy = wheel.vy * 0.65 + surfaceVy * 0.35;
   }
 
   if (targetDriveSpeed > 0) {
@@ -549,10 +627,10 @@ export function stepSimulation(
     hLambdas.fill(0);
     const subTime = sim.time + (s + 1) * subDt;
 
-    // Update hydraulic actuator target lengths for this substep
+    // Update hydraulic actuator target lengths for this substep (accounting for smooth manual slew & overload sag)
     for (let hi = 0; hi < sim.hydraulics.length; hi++) {
       const h = sim.hydraulics[hi];
-      const evalH = evaluateHydraulicTarget(h, subTime);
+      const evalH = evaluateHydraulicTarget(h, subTime, subDt);
       h.currentTargetLength = evalH.targetLen;
     }
 
@@ -664,7 +742,11 @@ export function stepSimulation(
         const dist = Math.hypot(dx, dy);
         if (dist < 1e-7) continue;
 
-        const C = dist - h.currentTargetLength;
+        const effectiveTarget = Math.max(
+          h.def.minLength,
+          Math.min(h.def.maxLength, h.currentTargetLength - h.sagOffset)
+        );
+        const C = dist - effectiveTarget;
         const compliance = h.def.compliance ?? HYDRAULIC_DEFAULT_COMPLIANCE;
         const alpha = compliance / subDtSq;
         const deltaLambda = (-C - alpha * hLambdas[hi]) / (wSum + alpha);
@@ -902,7 +984,7 @@ export function stepSimulation(
     h.velocity = (curLen - prevLen) / Math.max(1e-4, dt);
 
     const prevPhase = h.phase;
-    const evalH = evaluateHydraulicTarget(h, sim.time + dt);
+    const evalH = evaluateHydraulicTarget(h, sim.time + dt, 0);
     h.phase = evalH.phase;
     h.position = evalH.position;
     if (h.phase !== prevPhase) {
@@ -918,6 +1000,14 @@ export function stepSimulation(
       h.loadRatio = h.loadRatio * 0.65 + rawLoad * 0.35;
       if (rawLoad > h.peakLoadRatio) h.peakLoadRatio = rawLoad;
       if (h.loadRatio > frameMaxHLoad) frameMaxHLoad = h.loadRatio;
+
+      // Controlled hydraulic sag/yielding when overloaded: cylinder compresses slightly under extreme load
+      if (rawLoad > 1.0 && rawForce < 0) {
+        const yieldRate = Math.min(1.4, (rawLoad - 1.0) * 1.1);
+        h.sagOffset = Math.min(0.65, h.sagOffset + yieldRate * dt);
+      } else if (rawLoad < 0.85 && h.sagOffset > 0) {
+        h.sagOffset = Math.max(0, h.sagOffset - 0.5 * dt);
+      }
 
       if (allowBreak) {
         if (rawLoad >= 1.0) {

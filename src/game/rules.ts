@@ -1,5 +1,14 @@
-import { MATERIALS } from './materials';
-import { BlueprintData, LevelDef, MaterialType, MemberData, NodeData, Vec2 } from './types';
+import { HYDRAULIC_SPECS, MATERIALS } from './materials';
+import {
+  BlueprintData,
+  HydraulicActuatorDef,
+  HydraulicToolType,
+  LevelDef,
+  MaterialType,
+  MemberData,
+  NodeData,
+  Vec2,
+} from './types';
 
 export const GRID_STEP = 0.5;
 export const NODE_SNAP_RADIUS = 0.42;
@@ -45,6 +54,11 @@ export function calculateMemberCost(length: number, material: MaterialType): num
   return Math.round(length * MATERIALS[material].costPerMeter);
 }
 
+export function calculateHydraulicCost(length: number, tool: HydraulicToolType = 'hydraulic'): number {
+  const spec = HYDRAULIC_SPECS[tool];
+  return Math.round(spec.baseCost + length * spec.costPerMeter);
+}
+
 export function calculateBridgeCost(blueprint: BlueprintData): number {
   const nodeMap = new Map<string, NodeData>();
   for (const n of blueprint.nodes) nodeMap.set(n.id, n);
@@ -55,6 +69,15 @@ export function calculateBridgeCost(blueprint: BlueprintData): number {
     const b = nodeMap.get(m.b);
     if (!a || !b) continue;
     total += calculateMemberCost(distance(a, b), m.material);
+  }
+  for (const h of blueprint.hydraulics ?? []) {
+    if (h.locked) continue;
+    const a = nodeMap.get(h.anchorId);
+    const b = nodeMap.get(h.targetId);
+    if (!a || !b) continue;
+    const tool: HydraulicToolType =
+      h.hydraulicCategory === 'support' || h.kind === 'support' ? 'hydraulicSupport' : 'hydraulic';
+    total += calculateHydraulicCost(distance(a, b), tool);
   }
   return total;
 }
@@ -98,15 +121,56 @@ export function validateMember(
   return { ok: true, length, cost };
 }
 
+export function validateHydraulic(
+  aPos: Vec2,
+  bPos: Vec2,
+  tool: HydraulicToolType,
+  existingHydraulics: HydraulicActuatorDef[],
+  aId?: string,
+  bId?: string
+): MemberValidation {
+  const spec = HYDRAULIC_SPECS[tool];
+  const length = distance(aPos, bPos);
+  const cost = calculateHydraulicCost(length, tool);
+
+  if (aId && bId && aId === bId) {
+    return { ok: false, length, cost, reason: 'same-node' };
+  }
+  if (length < spec.minLength) {
+    return { ok: false, length, cost, reason: 'too-short' };
+  }
+  if (length > spec.maxLength + 0.001) {
+    return { ok: false, length, cost, reason: 'too-long' };
+  }
+  if (aId && bId) {
+    const duplicate = existingHydraulics.some(
+      (h) =>
+        (h.anchorId === aId && h.targetId === bId) ||
+        (h.anchorId === bId && h.targetId === aId)
+    );
+    if (duplicate) {
+      return { ok: false, length, cost, reason: 'duplicate' };
+    }
+  }
+  return { ok: true, length, cost };
+}
+
 export function pruneOrphanNodes(blueprint: BlueprintData): BlueprintData {
   const connected = new Set<string>();
   for (const m of blueprint.members) {
     connected.add(m.a);
     connected.add(m.b);
   }
+  for (const h of blueprint.hydraulics ?? []) {
+    connected.add(h.anchorId);
+    connected.add(h.targetId);
+  }
   return {
     nodes: blueprint.nodes.filter((n) => n.fixed || connected.has(n.id)),
     members: blueprint.members,
+    ...(blueprint.hydraulics && blueprint.hydraulics.length > 0
+      ? { hydraulics: blueprint.hydraulics }
+      : {}),
   };
 }
 
@@ -137,6 +201,31 @@ export function findMemberAt(
     if (d <= bestDist) {
       bestDist = d;
       best = m;
+    }
+  }
+  return best;
+}
+
+export function findHydraulicAt(
+  pos: Vec2,
+  blueprint: BlueprintData,
+  threshold: number = 0.34
+): HydraulicActuatorDef | null {
+  const list = blueprint.hydraulics ?? [];
+  if (list.length === 0) return null;
+  const nodeMap = new Map<string, NodeData>();
+  for (const n of blueprint.nodes) nodeMap.set(n.id, n);
+
+  let best: HydraulicActuatorDef | null = null;
+  let bestDist = threshold;
+  for (const h of list) {
+    const a = nodeMap.get(h.anchorId);
+    const b = nodeMap.get(h.targetId);
+    if (!a || !b) continue;
+    const d = pointToSegmentDistance(pos, a, b);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = h;
     }
   }
   return best;
@@ -191,5 +280,8 @@ export function cloneBlueprint(bp: BlueprintData): BlueprintData {
   return {
     nodes: bp.nodes.map((n) => ({ ...n })),
     members: bp.members.map((m) => ({ ...m })),
+    ...(bp.hydraulics && bp.hydraulics.length > 0
+      ? { hydraulics: bp.hydraulics.map((h) => ({ ...h })) }
+      : {}),
   };
 }

@@ -6,13 +6,14 @@ import {
   drawWaterDecor,
   drawWindStreaks,
 } from './landmarks';
-import { MATERIALS } from './materials';
+import { HYDRAULIC_SPECS, MATERIALS } from './materials';
 import { ParticlePool } from './particles';
 import { sampleTerrainY } from './physics';
 import { formatCurrency, formatLength, GRID_STEP, stressToColor } from './rules';
 import {
   BlueprintData,
   getLevelSeason,
+  HydraulicToolType,
   LevelDef,
   MaterialType,
   MemberData,
@@ -37,7 +38,7 @@ export interface Camera {
 export interface PreviewState {
   startPos: Vec2;
   endPos: Vec2;
-  material: MaterialType;
+  material: MaterialType | HydraulicToolType;
   valid: boolean;
   length: number;
   cost: number;
@@ -1225,14 +1226,20 @@ function drawHydraulics(
   sim: SimState | null,
   zoom: number
 ) {
-  const defs = level.hydraulics;
-  if (!defs || defs.length === 0) return;
+  const seenIds = new Set<string>();
+  const defs = [...(level.hydraulics ?? []), ...(bp.hydraulics ?? [])].filter((d) => {
+    if (seenIds.has(d.id)) return false;
+    seenIds.add(d.id);
+    return true;
+  });
+  if (defs.length === 0) return;
 
   const bpNodeMap = new Map(bp.nodes.map((n) => [n.id, n]));
+  const simHydMap = sim ? new Map(sim.hydraulics.map((h) => [h.def.id, h])) : null;
 
   for (let i = 0; i < defs.length; i++) {
     const def = defs[i];
-    const sh = sim?.hydraulics[i];
+    const sh = simHydMap?.get(def.id);
     const na = sh ? sim!.nodes[sh.aIndex] : bpNodeMap.get(def.anchorId);
     const nb = sh ? sim!.nodes[sh.bIndex] : bpNodeMap.get(def.targetId);
     if (!na || !nb) continue;
@@ -1243,10 +1250,12 @@ function drawHydraulics(
     if (len < 0.1) continue;
     const angle = Math.atan2(dy, dx);
     const failed = sh?.failed ?? false;
+    const sagging = (sh?.sagOffset ?? 0) > 0.02;
     const load = sh?.loadRatio ?? 0;
+    const isSupport = def.kind === 'support' || def.hydraulicCategory === 'support';
     const statusCol = failed
       ? '#ef4444'
-      : load > 0.85
+      : sagging || load > 0.85
         ? '#f97316'
         : load > 0.6
           ? '#eab308'
@@ -1258,14 +1267,14 @@ function drawHydraulics(
 
     // Chrome piston rod extending all the way to moving attachment
     ctx.strokeStyle = failed ? '#7f1d1d' : '#1e293b';
-    ctx.lineWidth = 0.14;
+    ctx.lineWidth = isSupport ? 0.16 : 0.14;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(len, 0);
     ctx.stroke();
 
     ctx.strokeStyle = failed ? '#fca5a5' : '#e2e8f0';
-    ctx.lineWidth = 0.085;
+    ctx.lineWidth = isSupport ? 0.095 : 0.085;
     if (failed) ctx.setLineDash([0.14, 0.1]);
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -1273,36 +1282,56 @@ function drawHydraulics(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Outer heavy hydraulic cylinder barrel (covers 52% of retracted length)
+    // Outer heavy hydraulic cylinder barrel (covers proportional retracted stroke)
     const barrelLen = Math.min(len * 0.82, Math.max(0.75, (def.minLength + def.maxLength) * 0.28));
-    ctx.fillStyle = '#1e3a52';
+    ctx.fillStyle = isSupport ? '#334155' : '#1e3a52';
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 0.04;
     ctx.beginPath();
-    ctx.roundRect(0, -0.17, barrelLen, 0.34, 0.05);
+    ctx.roundRect(0, -0.18, barrelLen, 0.36, 0.055);
     ctx.fill();
     ctx.stroke();
 
-    // High-vis industrial yellow/amber hydraulic seal band & live load ring
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(barrelLen - 0.18, -0.19, 0.14, 0.38);
+    // Subtle specular sheen along cylinder housing
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fillRect(0.1, -0.13, Math.max(0.1, barrelLen - 0.34), 0.07);
+
+    // High-vis seal band: cyan for hydraulic support strut, amber for active lifting cylinder
+    ctx.fillStyle = isSupport ? '#0ea5e9' : '#f59e0b';
+    ctx.fillRect(barrelLen - 0.19, -0.2, 0.15, 0.4);
+
+    // Internal fluid/stroke indicator bar
     ctx.fillStyle = statusCol;
-    ctx.fillRect(0.18, -0.05, Math.max(0.1, (barrelLen - 0.42) * (sh ? sh.position : 0.2)), 0.1);
+    ctx.fillRect(0.18, -0.045, Math.max(0.1, (barrelLen - 0.44) * (sh ? sh.position : 0.2)), 0.09);
+
+    // Mounting trunnion brackets at fixed base & moving tip
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.13, 0, Math.PI * 2);
+    ctx.arc(len, 0, 0.11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isSupport ? '#7dd3fc' : '#fcd34d';
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.06, 0, Math.PI * 2);
+    ctx.arc(len, 0, 0.05, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
 
-    // Subtle stroke readout during active simulation
+    // Live stroke length & load readout badge during active simulation
     if (sim && sh) {
       const mx = (na.x + nb.x) * 0.5;
       const my = (na.y + nb.y) * 0.5;
       ctx.save();
-      ctx.translate(mx + 0.38, my);
+      ctx.translate(mx + 0.42, my);
       const invZ = 1 / zoom;
       ctx.scale(invZ, invZ);
-      const txt = failed ? 'ÜBERLAST' : `${Math.round(sh.position * 100)}%`;
+      const txt = failed
+        ? 'ÜBERLAST'
+        : `${sh.actualLength.toFixed(1).replace('.', ',')}m · ${Math.round(load * 100)}%`;
       ctx.font = '600 10px "IBM Plex Mono", monospace';
       const tw = ctx.measureText(txt).width;
-      ctx.fillStyle = failed ? 'rgba(153, 27, 27, 0.92)' : 'rgba(15, 23, 42, 0.8)';
+      ctx.fillStyle = failed ? 'rgba(153, 27, 27, 0.92)' : 'rgba(15, 23, 42, 0.84)';
       ctx.beginPath();
       ctx.roundRect(-tw * 0.5 - 5, -9, tw + 10, 18, 4);
       ctx.fill();
@@ -1725,18 +1754,43 @@ function drawSimulatedNodes(ctx: CanvasRenderingContext2D, sim: SimState, _zoom:
 
 function drawPreviewSegment(ctx: CanvasRenderingContext2D, p: PreviewState, zoom: number) {
   const { startPos, endPos, material, valid, length, cost } = p;
+  const isHyd = material === 'hydraulic' || material === 'hydraulicSupport';
+  const maxL = isHyd ? HYDRAULIC_SPECS[material].maxLength : MATERIALS[material].maxLength;
+
   ctx.save();
-  ctx.strokeStyle = valid ? '#16a34a' : '#dc2626';
-  ctx.lineWidth = 0.085;
-  ctx.setLineDash([0.18, 0.12]);
-  ctx.beginPath();
-  ctx.moveTo(startPos.x, startPos.y);
-  ctx.lineTo(endPos.x, endPos.y);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  if (isHyd && length > 0.15) {
+    const angle = Math.atan2(endPos.y - startPos.y, endPos.x - startPos.x);
+    const accent = material === 'hydraulicSupport' ? '#0ea5e9' : '#f59e0b';
+    ctx.save();
+    ctx.translate(startPos.x, startPos.y);
+    ctx.rotate(angle);
+    ctx.globalAlpha = 0.72;
+    ctx.strokeStyle = valid ? '#e2e8f0' : '#fca5a5';
+    ctx.lineWidth = 0.085;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(length, 0);
+    ctx.stroke();
+    const bLen = Math.min(length * 0.72, 2.0);
+    ctx.fillStyle = valid ? '#1e3a52' : '#7f1d1d';
+    ctx.beginPath();
+    ctx.roundRect(0, -0.16, bLen, 0.32, 0.05);
+    ctx.fill();
+    ctx.fillStyle = valid ? accent : '#dc2626';
+    ctx.fillRect(Math.max(0, bLen - 0.16), -0.18, 0.14, 0.36);
+    ctx.restore();
+  } else {
+    ctx.strokeStyle = valid ? '#16a34a' : '#dc2626';
+    ctx.lineWidth = 0.085;
+    ctx.setLineDash([0.18, 0.12]);
+    ctx.beginPath();
+    ctx.moveTo(startPos.x, startPos.y);
+    ctx.lineTo(endPos.x, endPos.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   // Max length hint circle around start node
-  const maxL = MATERIALS[material].maxLength;
   ctx.strokeStyle = valid ? 'rgba(22, 163, 74, 0.2)' : 'rgba(220, 38, 38, 0.28)';
   ctx.lineWidth = 1.5 / zoom;
   ctx.beginPath();
