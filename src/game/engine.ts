@@ -1,8 +1,8 @@
 import { sound } from './audio';
-import { getLevelByIndex, LEVELS, SECRET_LEVEL_INDEX } from './levels';
+import { getLevelByIndex, LEVEL_CHAPTERS, LEVELS, SECRET_LEVEL_INDEX } from './levels';
 import { MATERIALS } from './materials';
 import { ParticlePool } from './particles';
-import { createSimulation, stepSimulation } from './physics';
+import { computeMaxSlopePct, createSimulation, stepSimulation } from './physics';
 import { Camera, PreviewState, renderFrame, screenToWorld } from './renderer';
 import {
   calculateBridgeCost,
@@ -73,6 +73,10 @@ export class BridgeGameEngine {
 
   private camera: Camera = { cx: 0, cy: 0, zoom: 38, shakeX: 0, shakeY: 0 };
   private readonly fixedZoom: number = 38;
+  private baseFitZoom: number = 38;
+  private readonly minZoom: number = 14;
+  private readonly maxZoom: number = 85;
+  private userAdjustedCamera: boolean = false;
 
   // Pointer & build interaction state
   private pointerWorld: Vec2 = { x: 0, y: 0 };
@@ -406,9 +410,31 @@ export class BridgeGameEngine {
     const lvl = this.level;
     const spanW = Math.max(1, lvl.bounds.maxX - lvl.bounds.minX);
     const widthFit = this.width > 120 ? (this.width * 0.9) / (spanW + 4) : this.fixedZoom;
-    this.camera.zoom = spanW > 30 ? Math.min(this.fixedZoom, Math.max(24, widthFit)) : this.fixedZoom;
+    const fitZ = spanW > 30 ? Math.min(this.fixedZoom, Math.max(24, widthFit)) : this.fixedZoom;
+    this.baseFitZoom = fitZ;
+    this.camera.zoom = fitZ;
     this.camera.cx = (lvl.bounds.minX + lvl.bounds.maxX) * 0.5;
     this.camera.cy = (lvl.bounds.minY + lvl.bounds.maxY) * 0.5 + (this.screen === 'title' ? -0.8 : 0.15);
+    this.userAdjustedCamera = false;
+    this.emitHud(true);
+  }
+
+  public zoomBy(factor: number, clientX?: number, clientY?: number) {
+    const prevZoom = this.camera.zoom;
+    const nextZoom = Math.max(this.minZoom, Math.min(this.maxZoom, prevZoom * factor));
+    if (Math.abs(nextZoom - prevZoom) < 0.01) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = clientX !== undefined ? clientX - rect.left : this.width * 0.5;
+    const sy = clientY !== undefined ? clientY - rect.top : this.height * 0.5;
+    const worldBefore = screenToWorld(sx, sy, this.camera, this.width, this.height);
+
+    this.camera.zoom = nextZoom;
+    const worldAfter = screenToWorld(sx, sy, this.camera, this.width, this.height);
+    this.camera.cx += worldBefore.x - worldAfter.x;
+    this.camera.cy += worldBefore.y - worldAfter.y;
+    this.userAdjustedCamera = true;
+    this.emitHud(false);
   }
 
   private updateCanvasSize() {
@@ -550,6 +576,7 @@ export class BridgeGameEngine {
       const dy = (e.clientY - this.panning.startY) / this.camera.zoom;
       this.camera.cx = this.panning.camX - dx;
       this.camera.cy = this.panning.camY - dy;
+      this.userAdjustedCamera = true;
       return;
     }
 
@@ -620,8 +647,13 @@ export class BridgeGameEngine {
   };
 
   private onWheel = (e: WheelEvent) => {
-    // Camera zoom via mouse wheel or trackpad pinch is strictly disabled
     e.preventDefault();
+    if (this.screen !== 'playing') return;
+    // Smooth cursor-centered zoom for both mouse wheels and trackpad pinch (ctrlKey)
+    const intensity = e.ctrlKey || e.metaKey ? 0.012 : 0.0014;
+    const delta = Math.max(-180, Math.min(180, e.deltaY));
+    const factor = Math.exp(-delta * intensity);
+    this.zoomBy(factor, e.clientX, e.clientY);
   };
 
   private onTouchGuard = (e: TouchEvent) => {
@@ -734,7 +766,9 @@ export class BridgeGameEngine {
 
     this.resizeObserver = new ResizeObserver(() => {
       this.updateCanvasSize();
-      this.fitCamera();
+      if (!this.userAdjustedCamera) {
+        this.fitCamera();
+      }
     });
     this.resizeObserver.observe(this.canvas);
   }
@@ -793,6 +827,11 @@ export class BridgeGameEngine {
         sound.playSnap(ev.material);
         this.trauma = Math.min(1, this.trauma + 0.45);
         this.hitstop = Math.max(this.hitstop, 0.035);
+      } else if (ev.type === 'hydraulic_overload') {
+        this.particles.emitBreak(ev.x, ev.y, 'steel');
+        sound.playSnap('steel');
+        this.trauma = Math.min(1, this.trauma + 0.55);
+        this.hitstop = Math.max(this.hitstop, 0.045);
       } else if (ev.type === 'splash') {
         this.particles.emitSplash(ev.x, ev.y, ev.intensity);
         sound.playSplash(ev.intensity);
@@ -950,15 +989,50 @@ export class BridgeGameEngine {
       simProgress = sum / this.sim.vehicles.length;
     }
 
+    const elevationDelta = lvl.elevation ? lvl.elevation.leftY - lvl.elevation.rightY : 0;
+    const slopePct = computeMaxSlopePct(lvl, this.blueprint);
+    const liveWater = this.sim?.waterLevel ?? lvl.waterLevel;
+    const baseWater = lvl.waterConfig?.baseLevel ?? lvl.waterLevel;
+    const waterRiseMeters = baseWater - liveWater; // positive = water has risen upward
+
+    const hydDefs = lvl.hydraulics ?? [];
+    const hydCount = hydDefs.length;
+    const hydStates = this.sim?.hydraulics ?? [];
+    const hydPos = hydStates.length > 0 ? this.sim!.hydraulicPositionAvg : 0;
+    const hydLoad = hydStates.length > 0 ? this.sim!.maxHydraulicLoad : 0;
+    const hydOverloaded = hydStates.some((h) => h.failed);
+    const hydPhase =
+      hydStates.find((h) => h.failed)?.phase ??
+      hydStates.find((h) => h.phase === 'extending' || h.phase === 'retracting')?.phase ??
+      hydStates[0]?.phase;
+
+    const chapterIdx = Math.max(0, Math.min(LEVEL_CHAPTERS.length - 1, Math.floor(Math.max(0, this.levelIndex) / 10)));
+    const chapterName =
+      this.levelIndex === SECRET_LEVEL_INDEX
+        ? 'Geheimes Kapitel'
+        : LEVEL_CHAPTERS[chapterIdx]?.name ?? 'Kampagne';
+
+    let criticalWarning: string | null = null;
+    if (this.mode === 'simulating' && this.sim) {
+      if (hydOverloaded) criticalWarning = 'Hydraulik überlastet!';
+      else if (this.sim.maxStress >= 0.92) criticalWarning = 'Kritische Tragwerk-Last!';
+      else if (hydLoad >= 0.9) criticalWarning = 'Hydraulik-Spitzenlast!';
+      else if (lvl.waterConfig && lvl.waterConfig.mode !== 'static' && liveWater < 2.2) {
+        criticalWarning = 'Hochwasser erreicht Fahrbahn!';
+      }
+    }
+
     this.onHud({
       screen: this.screen,
       mode: this.mode,
       levelIndex: this.levelIndex,
       totalLevels: LEVELS.length,
+      chapterName,
       season: lvl.season ?? getLevelSeason(this.levelIndex),
       levelName: lvl.name,
       levelSubtitle: lvl.subtitle,
       levelHint: lvl.hint,
+      archetypeLabel: lvl.archetype,
       budget: lvl.budget,
       cost,
       overBudget: cost > lvl.budget,
@@ -978,6 +1052,19 @@ export class BridgeGameEngine {
       simVehiclesArrived: this.sim?.vehiclesArrived ?? 0,
       simVehiclesTotal: lvl.vehicles.length,
       simTime: this.sim?.time ?? 0,
+      elevationDelta,
+      slopePct,
+      waterLevel: liveWater,
+      baseWaterLevel: baseWater,
+      waterMode: lvl.waterConfig?.mode,
+      waterRiseMeters,
+      hydraulicCount: hydCount,
+      hydraulicPosition: hydPos,
+      hydraulicLoad: hydLoad,
+      hydraulicPhase: hydPhase,
+      hydraulicOverloaded: hydOverloaded,
+      criticalWarning,
+      zoomPct: Math.round((this.camera.zoom / Math.max(1, this.baseFitZoom)) * 100),
       specialBadge: lvl.specialBadge,
       starsCollected: this.sim?.starsCollected ?? 0,
       starsTotal: lvl.bonusStars?.length ?? 0,

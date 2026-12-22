@@ -8,6 +8,7 @@ import {
 } from './landmarks';
 import { MATERIALS } from './materials';
 import { ParticlePool } from './particles';
+import { sampleTerrainY } from './physics';
 import { formatCurrency, formatLength, GRID_STEP, stressToColor } from './rules';
 import {
   BlueprintData,
@@ -191,9 +192,14 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   // 3.5. Background landmarks (waterfalls, hot air balloons, natural rock arches, dams)
   drawBackgroundLandmarks(ctx, level, worldTime, season);
 
-  // 4. Water surface stretching continuously across the canyon behind cliffs
-  drawWaterBack(ctx, level, worldTime, camera, w, h, season);
-  drawWaterDecor(ctx, level, worldTime);
+  // 4. Water surface stretching continuously across the canyon behind cliffs (live dynamic water!)
+  const liveWaterLevel = state.sim?.waterLevel ?? level.waterLevel;
+  const liveCurrent = state.sim?.waterCurrent ?? level.waterConfig?.currentForce ?? 0;
+  drawWaterBack(ctx, level, worldTime, camera, w, h, season, liveWaterLevel, liveCurrent);
+  drawWaterDecor(ctx, { ...level, waterLevel: liveWaterLevel }, worldTime);
+  if (level.waterConfig && !state.isTitle) {
+    drawWaterGaugeAndLocks(ctx, level, liveWaterLevel, camera.zoom);
+  }
 
   // 4.5. Optional clearance corridor & animated vessel (ship/sailboat/ferry/balloon)
   if (level.clearanceZone && !state.isTitle) {
@@ -216,8 +222,11 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   // 8. Foreground signature landmarks (windmill, castle, cabin, factory, crane, lighthouse, snowman...)
   drawForegroundLandmarks(ctx, level, worldTime, season);
 
-  // 9. Start chevron & waving Goal flag banner
+  // 9. Start chevron, waving Goal flag banner & subtle elevation delta marker
   drawStartAndGoalMarkers(ctx, level, worldTime);
+  if (!state.isTitle && level.elevation && Math.abs(level.elevation.leftY - level.elevation.rightY) >= 0.2) {
+    drawElevationCallout(ctx, level, camera.zoom);
+  }
 
   // 9.5. Optional glowing bonus star checkpoints
   if (!state.isTitle) {
@@ -229,30 +238,45 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     drawGhostBlueprint(ctx, level.solution, camera.zoom);
   }
 
+  // 10.5. Vertical lift guide rails & hydraulic actuators behind bridge nodes
+  drawHydraulicGuides(ctx, state.blueprint, level);
+  drawHydraulics(ctx, level, state.blueprint, state.sim, camera.zoom);
+
   // 11. Bridge structure (either static blueprint or live simulated bridge)
   if (state.mode === 'simulating' && state.sim) {
     drawSimulatedMembers(ctx, state.sim, state.showStress, camera.zoom);
+    drawCounterweights(ctx, state.blueprint, state.sim);
     drawSimulatedNodes(ctx, state.sim, camera.zoom);
   } else {
     drawBlueprintMembers(ctx, state.blueprint, state.hoveredMemberId, camera.zoom);
+    drawCounterweights(ctx, state.blueprint, null);
     drawBlueprintNodes(ctx, state.blueprint, state.hoveredNodeId, camera.zoom);
   }
 
-  // 12. Vehicles (respecting left cliff elevation!)
+  // 12. Vehicles (respecting actual terrain slope & startY elevation!)
   const leftY = level.elevation?.leftY ?? 0;
   if (state.mode === 'simulating' && state.sim) {
     for (const v of state.sim.vehicles) {
       drawVehicle(ctx, v, camera.zoom);
     }
   } else if (!state.isTitle) {
-    // Show vehicles parked waiting at start line during build mode
+    // Show vehicles parked flush & tilted on the approach road during build mode
     for (const spec of level.vehicles) {
-      const wheelY = leftY - spec.wheelRadius;
+      const rx = spec.startX - spec.wheelBase * 0.5;
+      const fx = spec.startX + spec.wheelBase * 0.5;
+      const rearGroundY = sampleTerrainY(level.terrainSegments, rx, spec.startY ?? leftY);
+      const frontGroundY = sampleTerrainY(level.terrainSegments, fx, spec.startY ?? leftY);
+      const rearY = rearGroundY - spec.wheelRadius;
+      const frontY = frontGroundY - spec.wheelRadius;
+      const slopeAngle = Math.atan2(frontY - rearY, fx - rx);
+      const midX = (rx + fx) * 0.5;
+      const midY = (rearY + frontY) * 0.5;
+      const goalY = spec.goalY ?? level.goalY ?? level.elevation?.rightY ?? 0;
       const staticV: SimVehicle = {
         spec,
         rear: {
-          x: spec.startX - spec.wheelBase * 0.5,
-          y: wheelY,
+          x: rx,
+          y: rearY,
           px: 0,
           py: 0,
           vx: 0,
@@ -264,8 +288,8 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
           hitWater: false,
         },
         front: {
-          x: spec.startX + spec.wheelBase * 0.5,
-          y: wheelY,
+          x: fx,
+          y: frontY,
           px: 0,
           py: 0,
           vx: 0,
@@ -276,9 +300,10 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
           grounded: true,
           hitWater: false,
         },
-        cx: spec.startX,
-        cy: wheelY - spec.bodyHeight * 0.52,
-        angle: 0,
+        cx: midX + Math.sin(slopeAngle) * spec.bodyHeight * 0.52,
+        cy: midY - Math.cos(slopeAngle) * spec.bodyHeight * 0.52,
+        angle: slopeAngle,
+        goalY,
         reachedGoal: false,
         failed: false,
         stuckTime: 0,
@@ -310,7 +335,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   state.particles.draw(ctx);
 
   // 15. Subtle sunlit water shimmer highlights ONLY inside the canyon gap
-  drawWaterHighlights(ctx, level, worldTime, camera, w, h, season);
+  drawWaterHighlights(ctx, level, worldTime, camera, w, h, season, liveWaterLevel, liveCurrent);
 
   ctx.restore();
 
@@ -925,12 +950,14 @@ function drawWaterBack(
   cam: Camera,
   w: number,
   h: number,
-  season: SeasonType
+  season: SeasonType,
+  waterLevel: number = level.waterLevel,
+  waterCurrent: number = 0
 ) {
   const left = cam.cx - (w / cam.zoom) * 0.7;
   const right = cam.cx + (w / cam.zoom) * 0.7;
   const bottom = cam.cy + (h / cam.zoom) * 0.8 + 4;
-  const wy = level.waterLevel;
+  const wy = waterLevel;
 
   const grad = ctx.createLinearGradient(0, wy, 0, bottom);
   if (level.id === 'level_minus_1') {
@@ -1021,14 +1048,22 @@ function drawWaterBack(
     }
   }
 
-  // Gentle depth shimmer bands inside the river
-  ctx.strokeStyle = season === 'winter' ? 'rgba(219, 234, 254, 0.24)' : 'rgba(255, 255, 255, 0.22)';
-  ctx.lineWidth = 0.04;
+  // Gentle depth shimmer bands inside the river (accelerate with water current!)
+  ctx.strokeStyle =
+    Math.abs(waterCurrent) > 0.2
+      ? 'rgba(224, 242, 254, 0.36)'
+      : season === 'winter'
+        ? 'rgba(219, 234, 254, 0.24)'
+        : 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = Math.abs(waterCurrent) > 0.2 ? 0.055 : 0.04;
+  const flowDrift = time * waterCurrent * 1.4;
   for (let row = 0; row < 4; row++) {
     const ry = wy + 0.55 + row * 0.75;
-    for (let i = -3; i <= 3; i++) {
-      const rx = i * 2.8 + Math.sin(time * 0.7 + row * 1.9 + i) * 0.45;
-      const rw = 0.8 + (row % 2) * 0.5;
+    for (let i = -4; i <= 4; i++) {
+      const span = 26;
+      const baseRx = i * 2.8 + flowDrift * (1 + row * 0.15);
+      const rx = ((baseRx + span * 10) % span) - span * 0.5;
+      const rw = (Math.abs(waterCurrent) > 0.2 ? 1.15 : 0.8) + (row % 2) * 0.5;
       ctx.beginPath();
       ctx.moveTo(rx - rw * 0.5, ry);
       ctx.lineTo(rx + rw * 0.5, ry);
@@ -1045,14 +1080,16 @@ function drawWaterHighlights(
   _cam: Camera,
   _w: number,
   _h: number,
-  season: SeasonType
+  season: SeasonType,
+  waterLevel: number = level.waterLevel,
+  waterCurrent: number = 0
 ) {
   // Draw gentle foreground caustic lines strictly within the open canyon channel
   const leftCliff = level.cliffs.find((c) => c.kind === 'left');
   const rightCliff = level.cliffs.find((c) => c.kind === 'right');
   const minX = leftCliff ? leftCliff.points[1].x - 0.65 : -6;
   const maxX = rightCliff ? rightCliff.points[0].x + 0.65 : 6;
-  const wy = level.waterLevel;
+  const wy = waterLevel;
 
   ctx.save();
   ctx.strokeStyle =
@@ -1061,17 +1098,258 @@ function drawWaterHighlights(
       : season === 'autumn'
         ? 'rgba(254, 215, 170, 0.35)'
         : 'rgba(255, 255, 255, 0.34)';
-  ctx.lineWidth = 0.045;
+  ctx.lineWidth = Math.abs(waterCurrent) > 0.2 ? 0.06 : 0.045;
   ctx.lineCap = 'round';
-  for (let i = 0; i < 6; i++) {
-    const sx = minX + ((i + 0.5) / 6) * (maxX - minX) + Math.sin(time * 1.2 + i * 1.7) * 0.25;
+  const count = Math.abs(waterCurrent) > 0.2 ? 8 : 6;
+  for (let i = 0; i < count; i++) {
+    const tShift = Math.abs(waterCurrent) > 0.2 ? ((i / count + time * waterCurrent * 0.14) % 1 + 1) % 1 : (i + 0.5) / count;
+    const sx = minX + tShift * (maxX - minX) + Math.sin(time * 1.2 + i * 1.7) * 0.2;
     const sy = wy + 0.25 + (i % 3) * 0.22;
     ctx.beginPath();
-    ctx.moveTo(sx - 0.32, sy);
-    ctx.lineTo(sx + 0.32, sy);
+    ctx.moveTo(sx - 0.34, sy);
+    ctx.lineTo(sx + 0.34, sy);
     ctx.stroke();
   }
   ctx.restore();
+}
+
+function drawWaterGaugeAndLocks(
+  ctx: CanvasRenderingContext2D,
+  level: LevelDef,
+  liveWaterLevel: number,
+  zoom: number
+) {
+  const wc = level.waterConfig;
+  if (!wc) return;
+  const leftCliff = level.cliffs.find((c) => c.kind === 'left');
+  const rightCliff = level.cliffs.find((c) => c.kind === 'right');
+  const minX = leftCliff ? leftCliff.points[1].x : -6;
+  const maxX = rightCliff ? rightCliff.points[0].x : 6;
+
+  ctx.save();
+  // Lock chamber concrete walls when configured
+  if (wc.lockWalls) {
+    for (const wx of [wc.lockWalls.leftX, wc.lockWalls.rightX]) {
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(wx - 0.24, Math.min(wc.baseLevel, wc.targetLevel) - 0.8, 0.48, 7.2);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(wx - 0.26, wc.targetLevel - 0.08, 0.52, 0.16);
+    }
+  }
+
+  // Dashed target high-water mark line across the canyon
+  if (wc.mode !== 'static' && Math.abs(wc.targetLevel - wc.baseLevel) > 0.15) {
+    const isNear = Math.abs(liveWaterLevel - wc.targetLevel) < 0.25;
+    ctx.strokeStyle = isNear ? 'rgba(239, 68, 68, 0.65)' : 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = Math.max(1.2 / zoom, 0.035);
+    ctx.setLineDash([0.35, 0.28]);
+    ctx.beginPath();
+    ctx.moveTo(minX, wc.targetLevel);
+    ctx.lineTo(maxX, wc.targetLevel);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Pegel staff gauge mounted on the left cliff face
+    const gx = minX + 0.18;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(gx - 0.07, Math.min(wc.baseLevel, wc.targetLevel) - 0.4, 0.14, Math.abs(wc.baseLevel - wc.targetLevel) + 0.8);
+    ctx.fillStyle = '#0284c7';
+    for (let y = Math.floor(Math.min(wc.baseLevel, wc.targetLevel)); y <= Math.ceil(Math.max(wc.baseLevel, wc.targetLevel)); y += 0.5) {
+      ctx.fillRect(gx - 0.07, y - 0.04, 0.14, 0.08);
+    }
+  }
+  ctx.restore();
+}
+
+function drawElevationCallout(ctx: CanvasRenderingContext2D, level: LevelDef, zoom: number) {
+  if (!level.elevation) return;
+  const { leftY, rightY } = level.elevation;
+  const diff = leftY - rightY; // positive means right cliff is HIGHER (uphill)
+  if (Math.abs(diff) < 0.2) return;
+  const rightCliff = level.cliffs.find((c) => c.kind === 'right');
+  const gx = rightCliff ? rightCliff.points[0].x + 0.9 : 6;
+  const gy = rightY - 0.65;
+  const label = `${diff > 0 ? '↗ +' : '↘ '}${Math.abs(diff).toFixed(1).replace('.', ',')} m`;
+
+  ctx.save();
+  ctx.translate(gx, gy);
+  const invZ = 1 / zoom;
+  ctx.scale(invZ, invZ);
+  ctx.font = '600 11px "IBM Plex Mono", monospace';
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = 'rgba(20, 45, 66, 0.82)';
+  ctx.beginPath();
+  ctx.roundRect(-tw * 0.5 - 7, -11, tw + 14, 22, 6);
+  ctx.fill();
+  ctx.fillStyle = diff > 0 ? '#fde68a' : '#bae6fd';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 0, 0.5);
+  ctx.restore();
+}
+
+function drawHydraulicGuides(ctx: CanvasRenderingContext2D, bp: BlueprintData, level: LevelDef) {
+  const guideXs = new Set<number>();
+  for (const n of bp.nodes) {
+    if (typeof n.guideX === 'number') guideXs.add(n.guideX);
+  }
+  if (guideXs.size === 0) return;
+
+  const yTop = -3.4;
+  const yBot = 3.4;
+  ctx.save();
+  for (const gx of guideXs) {
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+    ctx.lineWidth = 0.14;
+    ctx.beginPath();
+    ctx.moveTo(gx, yTop);
+    ctx.lineTo(gx, yBot);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 0.04;
+    ctx.setLineDash([0.18, 0.18]);
+    ctx.beginPath();
+    ctx.moveTo(gx, yTop);
+    ctx.lineTo(gx, yBot);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+function drawHydraulics(
+  ctx: CanvasRenderingContext2D,
+  level: LevelDef,
+  bp: BlueprintData,
+  sim: SimState | null,
+  zoom: number
+) {
+  const defs = level.hydraulics;
+  if (!defs || defs.length === 0) return;
+
+  const bpNodeMap = new Map(bp.nodes.map((n) => [n.id, n]));
+
+  for (let i = 0; i < defs.length; i++) {
+    const def = defs[i];
+    const sh = sim?.hydraulics[i];
+    const na = sh ? sim!.nodes[sh.aIndex] : bpNodeMap.get(def.anchorId);
+    const nb = sh ? sim!.nodes[sh.bIndex] : bpNodeMap.get(def.targetId);
+    if (!na || !nb) continue;
+
+    const dx = nb.x - na.x;
+    const dy = nb.y - na.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.1) continue;
+    const angle = Math.atan2(dy, dx);
+    const failed = sh?.failed ?? false;
+    const load = sh?.loadRatio ?? 0;
+    const statusCol = failed
+      ? '#ef4444'
+      : load > 0.85
+        ? '#f97316'
+        : load > 0.6
+          ? '#eab308'
+          : '#10b981';
+
+    ctx.save();
+    ctx.translate(na.x, na.y);
+    ctx.rotate(angle);
+
+    // Chrome piston rod extending all the way to moving attachment
+    ctx.strokeStyle = failed ? '#7f1d1d' : '#1e293b';
+    ctx.lineWidth = 0.14;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len, 0);
+    ctx.stroke();
+
+    ctx.strokeStyle = failed ? '#fca5a5' : '#e2e8f0';
+    ctx.lineWidth = 0.085;
+    if (failed) ctx.setLineDash([0.14, 0.1]);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len, 0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Outer heavy hydraulic cylinder barrel (covers 52% of retracted length)
+    const barrelLen = Math.min(len * 0.82, Math.max(0.75, (def.minLength + def.maxLength) * 0.28));
+    ctx.fillStyle = '#1e3a52';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    ctx.roundRect(0, -0.17, barrelLen, 0.34, 0.05);
+    ctx.fill();
+    ctx.stroke();
+
+    // High-vis industrial yellow/amber hydraulic seal band & live load ring
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(barrelLen - 0.18, -0.19, 0.14, 0.38);
+    ctx.fillStyle = statusCol;
+    ctx.fillRect(0.18, -0.05, Math.max(0.1, (barrelLen - 0.42) * (sh ? sh.position : 0.2)), 0.1);
+
+    ctx.restore();
+
+    // Subtle stroke readout during active simulation
+    if (sim && sh) {
+      const mx = (na.x + nb.x) * 0.5;
+      const my = (na.y + nb.y) * 0.5;
+      ctx.save();
+      ctx.translate(mx + 0.38, my);
+      const invZ = 1 / zoom;
+      ctx.scale(invZ, invZ);
+      const txt = failed ? 'ÜBERLAST' : `${Math.round(sh.position * 100)}%`;
+      ctx.font = '600 10px "IBM Plex Mono", monospace';
+      const tw = ctx.measureText(txt).width;
+      ctx.fillStyle = failed ? 'rgba(153, 27, 27, 0.92)' : 'rgba(15, 23, 42, 0.8)';
+      ctx.beginPath();
+      ctx.roundRect(-tw * 0.5 - 5, -9, tw + 10, 18, 4);
+      ctx.fill();
+      ctx.fillStyle = statusCol;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 0, 0.5);
+      ctx.restore();
+    }
+  }
+}
+
+function drawCounterweights(
+  ctx: CanvasRenderingContext2D,
+  bp: BlueprintData,
+  sim: SimState | null
+) {
+  const cwIds = new Map<string, number>();
+  for (const n of bp.nodes) {
+    if (n.extraMass && n.extraMass > 0) cwIds.set(n.id, n.extraMass);
+  }
+  if (cwIds.size === 0) return;
+
+  const list = sim ? sim.nodes : bp.nodes;
+  for (const n of list) {
+    const mass = cwIds.get(n.id);
+    if (!mass) continue;
+    ctx.save();
+    ctx.translate(n.x, n.y);
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    ctx.roundRect(-0.34, -0.22, 0.68, 0.44, 0.06);
+    ctx.fill();
+    ctx.stroke();
+    // Diagonal hazard stripe indicating heavy counterweight mass
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 0.055;
+    ctx.beginPath();
+    ctx.moveTo(-0.22, -0.14);
+    ctx.lineTo(-0.04, 0.14);
+    ctx.moveTo(0.06, -0.14);
+    ctx.lineTo(0.24, 0.14);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawWeatherOverlay(
@@ -1194,6 +1472,7 @@ function drawSingleMember(
     showStress?: boolean;
     hovered?: boolean;
     locked?: boolean;
+    movable?: boolean;
     slackRatio?: number;
     zoom: number;
   }
@@ -1205,7 +1484,15 @@ function drawSingleMember(
   if (len < 0.02) return;
 
   const baseColor = opts.showStress && opts.stress !== undefined ? stressToColor(opts.stress) : spec.color;
-  const drawColor = opts.locked ? '#475569' : opts.hovered ? '#dc2626' : baseColor;
+  const drawColor = opts.hovered
+    ? '#dc2626'
+    : opts.movable && !(opts.showStress && (opts.stress ?? 0) > 0.22)
+      ? material === 'road'
+        ? '#334155'
+        : '#d97706'
+      : opts.locked
+        ? '#475569'
+        : baseColor;
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -1256,10 +1543,10 @@ function drawSingleMember(
   ctx.stroke();
 
   if (material === 'road' && !(opts.showStress && (opts.stress ?? 0) > 0.08)) {
-    // Subtle asphalt center line on top deck
-    ctx.strokeStyle = 'rgba(255, 224, 130, 0.78)';
-    ctx.lineWidth = 0.032;
-    ctx.setLineDash([0.28, 0.24]);
+    // Subtle asphalt center line (amber safety dash for movable hydraulic decks!)
+    ctx.strokeStyle = opts.movable ? 'rgba(251, 191, 36, 0.96)' : 'rgba(255, 224, 130, 0.78)';
+    ctx.lineWidth = opts.movable ? 0.048 : 0.032;
+    ctx.setLineDash(opts.movable ? [0.22, 0.16] : [0.28, 0.24]);
     ctx.beginPath();
     ctx.moveTo(0.18, 0);
     ctx.lineTo(len - 0.18, 0);
@@ -1321,6 +1608,7 @@ function drawBlueprintMembers(
       drawSingleMember(ctx, a.x, a.y, b.x, b.y, m.material, {
         hovered: !m.locked && m.id === hoveredMemberId,
         locked: m.locked,
+        movable: m.movable,
         zoom,
       });
     }
@@ -1348,6 +1636,7 @@ function drawSimulatedMembers(
       drawSingleMember(ctx, a.x, a.y, b.x, b.y, m.material, {
         stress: m.stress,
         showStress,
+        movable: m.movable,
         slackRatio,
         zoom,
       });
@@ -1364,16 +1653,35 @@ function drawNodePin(
   y: number,
   fixed: boolean,
   anchorKind: NodeData['anchorKind'] | undefined,
-  hovered: boolean
+  hovered: boolean,
+  isPivot: boolean = false
 ) {
   ctx.save();
-  const r = fixed ? 0.165 : 0.115;
+  const r = isPivot ? 0.21 : fixed ? 0.165 : 0.115;
 
   if (hovered) {
     ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
     ctx.beginPath();
     ctx.arc(x, y, r + 0.11, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Heavy bronze bearing ring for hydraulic pivot/trunnion hinges
+  if (isPivot) {
+    ctx.fillStyle = '#92400e';
+    ctx.beginPath();
+    ctx.arc(x, y, r + 0.045, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
   }
 
   // Outer ring
@@ -1405,13 +1713,13 @@ function drawBlueprintNodes(
   _zoom: number
 ) {
   for (const n of bp.nodes) {
-    drawNodePin(ctx, n.x, n.y, n.fixed, n.anchorKind, n.id === hoveredNodeId);
+    drawNodePin(ctx, n.x, n.y, n.fixed, n.anchorKind, n.id === hoveredNodeId, Boolean(n.isPivot));
   }
 }
 
 function drawSimulatedNodes(ctx: CanvasRenderingContext2D, sim: SimState, _zoom: number) {
   for (const n of sim.nodes) {
-    drawNodePin(ctx, n.x, n.y, n.fixed, n.anchorKind, false);
+    drawNodePin(ctx, n.x, n.y, n.fixed, n.anchorKind, false, Boolean(n.isPivot));
   }
 }
 

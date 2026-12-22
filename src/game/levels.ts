@@ -1,14 +1,39 @@
 import { generateExtraLevels, LEVEL_CHAPTERS } from './levelGenerator';
+import { sampleTerrainY } from './physics';
 import { SECRET_LEVEL, SECRET_LEVEL_ID, SECRET_LEVEL_INDEX } from './secretLevel';
 import { BlueprintData, getLevelSeason, LevelDef, MaterialType, NodeData, SEASONS, SeasonType } from './types';
 
 export { getLevelSeason, LEVEL_CHAPTERS, SEASONS, SECRET_LEVEL, SECRET_LEVEL_ID, SECRET_LEVEL_INDEX };
 export type { SeasonType };
 
+export const LEVEL_SYSTEM_VERSION = '2.0.0';
+export const TOTAL_FIXED_LEVELS = 100;
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
 export function getLevelByIndex(index: number): LevelDef {
   if (index === SECRET_LEVEL_INDEX) return SECRET_LEVEL;
   const clamped = Math.max(0, Math.min(LEVELS.length - 1, index));
   return LEVELS[clamped];
+}
+
+export function getLevelByNumber(levelNumber: number): LevelDef | undefined {
+  if (levelNumber === -1) return SECRET_LEVEL;
+  if (!Number.isInteger(levelNumber) || levelNumber < 1 || levelNumber > LEVELS.length) return undefined;
+  return LEVELS[levelNumber - 1];
+}
+
+export function getLevelById(id: string): LevelDef | undefined {
+  if (id === SECRET_LEVEL_ID) return SECRET_LEVEL;
+  return LEVELS.find((l) => l.id === id);
 }
 
 /**
@@ -972,3 +997,23 @@ export const LEVELS: LevelDef[] = [
   },
   ...generateExtraLevels(),
 ];
+
+// Normalize levelNumber (1..100), explicit vehicle startY/goalY, and deep-freeze for determinism
+const FINAL_LEVELS: LevelDef[] = LEVELS.map((lvl, idx) => {
+  const goalY = lvl.goalY ?? lvl.elevation?.rightY ?? sampleTerrainY(lvl.terrainSegments, lvl.goalX, 0);
+  const vehicles = lvl.vehicles.map((v) => ({
+    ...v,
+    startY: v.startY ?? sampleTerrainY(lvl.terrainSegments, v.startX, lvl.elevation?.leftY ?? 0),
+    goalY: v.goalY ?? goalY,
+  }));
+  return {
+    ...lvl,
+    index: idx,
+    levelNumber: idx + 1,
+    goalY,
+    vehicles,
+  };
+});
+
+LEVELS.splice(0, LEVELS.length, ...FINAL_LEVELS);
+deepFreeze(LEVELS);

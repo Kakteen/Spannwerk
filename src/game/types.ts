@@ -20,6 +20,12 @@ export interface NodeData {
   fixed: boolean;
   /** Optional anchor styling category for cliff/tower/pier pins */
   anchorKind?: 'road' | 'rock' | 'tower';
+  /** Optional pivot/hinge designation for movable bridge structures */
+  isPivot?: boolean;
+  /** Optional extra nodal mass (kg) e.g. for hydraulic counterweights */
+  extraMass?: number;
+  /** Optional vertical guide rail X lock for vertical-lift hydraulic towers */
+  guideX?: number;
 }
 
 export interface MemberData {
@@ -29,6 +35,8 @@ export interface MemberData {
   material: MaterialType;
   /** Pre-placed locked structural piece belonging to the level */
   locked?: boolean;
+  /** True when member belongs to a hydraulically movable deck/leaf */
+  movable?: boolean;
 }
 
 export interface BlueprintData {
@@ -41,8 +49,12 @@ export interface VehicleSpec {
   type: VehicleType;
   label: string;
   startX: number;
+  /** Optional explicit start ground elevation (defaults to terrain surface at startX) */
+  startY?: number;
   /** Target x coordinate on right cliff to complete crossing */
   goalX: number;
+  /** Optional explicit goal ground elevation (defaults to terrain surface at goalX) */
+  goalY?: number;
   mass: number;
   wheelBase: number;
   wheelRadius: number;
@@ -62,6 +74,8 @@ export interface TerrainSegment {
   y2: number;
   /** Whether vehicles can drive on this segment */
   driveable: boolean;
+  /** Optional surface friction modifier (1.0 = normal asphalt) */
+  friction?: number;
 }
 
 export interface CliffPolygon {
@@ -107,7 +121,7 @@ export const SEASONS: Record<SeasonType, SeasonInfo> = {
   autumn: {
     id: 'autumn',
     name: 'Herbst',
-    subtitle: 'Goldene Wälder & Stürmische Schluchten',
+    subtitle: 'Höhenzüge & Hydraulik-Konstruktionen',
     levelRange: 'Level 51–75',
     accentColor: '#d97706',
     badgeBg: 'rgba(217, 119, 6, 0.12)',
@@ -115,7 +129,7 @@ export const SEASONS: Record<SeasonType, SeasonInfo> = {
   winter: {
     id: 'winter',
     name: 'Winter',
-    subtitle: 'Verschneite Gipfel & Eisige Abgründe',
+    subtitle: 'Gebirgsviadukte & Meisterprüfungen',
     levelRange: 'Level 76–100',
     accentColor: '#2563eb',
     badgeBg: 'rgba(37, 99, 235, 0.12)',
@@ -191,9 +205,93 @@ export interface BonusStar {
   label?: string;
 }
 
+export type TerrainProfileType =
+  | 'flat'
+  | 'uphill'
+  | 'downhill'
+  | 'splitHeight'
+  | 'deepValley'
+  | 'mountainPass'
+  | 'multiCrossing';
+
 export interface LevelElevation {
   leftY: number;
   rightY: number;
+  /** Optional explicit slope (dy/dx) on the left approach road */
+  leftSlope?: number;
+  /** Optional explicit slope (dy/dx) on the right exit road */
+  rightSlope?: number;
+  /** Terrain elevation profile classification */
+  profile?: TerrainProfileType;
+}
+
+/** Hydraulic mechanism categories — modeled as a separate actuator system */
+export type HydraulicKind = 'lift' | 'bascule' | 'doubleLift' | 'swing' | 'support';
+
+export interface HydraulicActuatorDef {
+  id: string;
+  label: string;
+  kind: HydraulicKind;
+  /** Node ID of fixed cylinder base / trunnion */
+  anchorId: string;
+  /** Node ID of moving piston rod attachment on deck or truss */
+  targetId: string;
+  /** Hard mechanical lower stroke limit (meters) */
+  minLength: number;
+  /** Hard mechanical upper stroke limit (meters) */
+  maxLength: number;
+  /** Starting actuator length at t = 0 (meters, defaults to initial node distance) */
+  retractedLength?: number;
+  /** Target actuator length when fully actuated (meters) */
+  extendedLength: number;
+  /** Delay after simulation start before actuator begins moving (seconds) */
+  startTime: number;
+  /** Travel duration for a full stroke (seconds) */
+  duration: number;
+  /** Optional pause at extended position before retracting (seconds) */
+  holdDuration?: number;
+  /** If true, actuator retracts back to retractedLength after holding */
+  cycle?: boolean;
+  /** Maximum axial force before hydraulic overload (Newtons) */
+  maxForce: number;
+  /** XPBD compliance (inverse stiffness); smaller = stiffer hydraulic cylinder */
+  compliance?: number;
+  /** Optional counterweight mass (kg) reducing effective lifting load */
+  counterweightKg?: number;
+}
+
+export interface PivotDef {
+  nodeId: string;
+  kind: 'hinge' | 'trunnion' | 'guide';
+  label?: string;
+}
+
+export interface MovableDeckDef {
+  id: string;
+  memberIds: string[];
+  pivotNodeId?: string;
+  kind: 'lift' | 'bascule' | 'swing';
+  label?: string;
+  counterweight?: { nodeId: string; mass: number };
+}
+
+export type WaterMode = 'static' | 'flood' | 'drain' | 'lock' | 'tide';
+
+export interface DynamicWaterConfig {
+  mode: WaterMode;
+  baseLevel: number;
+  targetLevel: number;
+  /** Start time of water level transition (seconds) */
+  startTime: number;
+  /** Duration of level transition (seconds) */
+  duration: number;
+  /** Horizontal flow acceleration affecting submerged nodes/vehicles (m/s^2) */
+  currentForce?: number;
+  /** Optional lock chamber X boundaries */
+  lockWalls?: { leftX: number; rightX: number };
+  /** Optional waterfall visual position X */
+  waterfallX?: number;
+  label?: string;
 }
 
 export type WaterDecorType = 'none' | 'rapids' | 'lilypads' | 'icebergs' | 'mist' | 'buoys' | 'waterfall';
@@ -212,7 +310,11 @@ export type SpecialBadgeKind =
   | 'speed'
   | 'landmark'
   | 'stars'
-  | 'arch';
+  | 'arch'
+  | 'hydraulic'
+  | 'flood'
+  | 'lock'
+  | 'viaduct';
 
 export interface SpecialBadge {
   label: string;
@@ -222,6 +324,8 @@ export interface SpecialBadge {
 export interface LevelDef {
   id: string;
   index: number;
+  /** Optional 1-based level number for display & validation */
+  levelNumber?: number;
   season: SeasonType;
   name: string;
   subtitle: string;
@@ -243,6 +347,8 @@ export interface LevelDef {
     maxY: number;
   };
   goalX: number;
+  /** Optional explicit goal elevation Y (defaults to elevation.rightY or sampled terrain Y) */
+  goalY?: number;
   cliffs: CliffPolygon[];
   terrainSegments: TerrainSegment[];
   anchors: NodeData[];
@@ -276,6 +382,20 @@ export interface LevelDef {
   waterDecor?: WaterDecorType;
   /** Optional collectible golden star checkpoints along the crossing */
   bonusStars?: BonusStar[];
+  /** Optional hydraulic actuators (separate mechanism system) */
+  hydraulics?: HydraulicActuatorDef[];
+  /** Optional mechanical pivot / hinge definitions */
+  pivots?: PivotDef[];
+  /** Optional movable bridge deck metadata for visual & physics distinction */
+  movableDecks?: MovableDeckDef[];
+  /** Optional dynamic water level & flow configuration */
+  waterConfig?: DynamicWaterConfig;
+  /** Optional archetype label */
+  archetype?: string;
+  /** Optional difficulty tier (1..10) */
+  difficulty?: number;
+  /** Optional engineering task description */
+  taskDescription?: string;
 }
 
 export interface MaterialSpec {
@@ -306,6 +426,8 @@ export interface SimNode {
   invMass: number;
   fixed: boolean;
   anchorKind?: 'road' | 'rock' | 'tower';
+  isPivot?: boolean;
+  guideX?: number;
 }
 
 export interface SimMember {
@@ -315,6 +437,7 @@ export interface SimMember {
   material: MaterialType;
   restLength: number;
   broken: boolean;
+  movable?: boolean;
   /** Signed axial force in Newtons (+ tension, - compression) */
   force: number;
   /** Normalized stress 0..1+ (smoothed for display) */
@@ -325,6 +448,30 @@ export interface SimMember {
   overloadTime: number;
   /** Current raw strain ratio */
   strain: number;
+}
+
+export type HydraulicPhase = 'idle' | 'extending' | 'holding' | 'retracting' | 'failed';
+
+export interface SimHydraulic {
+  def: HydraulicActuatorDef;
+  aIndex: number;
+  bIndex: number;
+  startLength: number;
+  currentTargetLength: number;
+  actualLength: number;
+  /** Normalized stroke position 0 (start/retracted) .. 1 (extended) */
+  position: number;
+  /** Axial thrust/pull force in Newtons (+ pulling, - pushing) */
+  force: number;
+  /** Effective load ratio |force| / maxForce (accounting for counterweight) */
+  loadRatio: number;
+  /** Peak load ratio recorded during simulation */
+  peakLoadRatio: number;
+  /** Extension velocity (m/s) */
+  velocity: number;
+  phase: HydraulicPhase;
+  overloadTime: number;
+  failed: boolean;
 }
 
 export interface SimWheel {
@@ -349,6 +496,8 @@ export interface SimVehicle {
   cx: number;
   cy: number;
   angle: number;
+  /** Target goal ground Y for this specific vehicle */
+  goalY: number;
   reachedGoal: boolean;
   failed: boolean;
   failReason?: 'water' | 'flipped' | 'stalled';
@@ -360,6 +509,8 @@ export interface SimVehicle {
 
 export type SimEvent =
   | { type: 'break'; x: number; y: number; material: MaterialType; force: number }
+  | { type: 'hydraulic_overload'; id: string; x: number; y: number; force: number }
+  | { type: 'hydraulic_phase'; id: string; phase: HydraulicPhase }
   | { type: 'splash'; x: number; y: number; intensity: number }
   | { type: 'star'; x: number; y: number }
   | { type: 'goal'; x: number; y: number; vehicleId: string }
@@ -370,9 +521,14 @@ export interface SimState {
   levelId: string;
   nodes: SimNode[];
   members: SimMember[];
+  hydraulics: SimHydraulic[];
+  pivots: PivotDef[];
   vehicles: SimVehicle[];
   terrainSegments: TerrainSegment[];
+  baseWaterLevel: number;
   waterLevel: number;
+  waterCurrent: number;
+  waterConfig?: DynamicWaterConfig;
   goalY: number;
   wind?: WindConfig;
   gravityScale: number;
@@ -384,6 +540,8 @@ export interface SimState {
   failReason?: 'water' | 'flipped' | 'stalled';
   brokenCount: number;
   maxStress: number;
+  maxHydraulicLoad: number;
+  hydraulicPositionAvg: number;
   vehiclesArrived: number;
   /** Pending events emitted during last step */
   events: SimEvent[];
@@ -407,10 +565,12 @@ export interface HudSnapshot {
   mode: PlayMode;
   levelIndex: number;
   totalLevels: number;
+  chapterName: string;
   season: SeasonType;
   levelName: string;
   levelSubtitle: string;
   levelHint: string;
+  archetypeLabel?: string;
   budget: number;
   cost: number;
   overBudget: boolean;
@@ -430,6 +590,28 @@ export interface HudSnapshot {
   simVehiclesArrived: number;
   simVehiclesTotal: number;
   simTime: number;
+  /** Height difference rightY - leftY (meters; negative = uphill right) */
+  elevationDelta: number;
+  /** Absolute maximum deck/approach slope grade in percent */
+  slopePct: number;
+  /** Live water level (meters; larger = lower water) */
+  waterLevel: number;
+  baseWaterLevel: number;
+  waterMode?: WaterMode;
+  /** Positive when water has risen above baseLevel */
+  waterRiseMeters: number;
+  /** Number of active hydraulic actuators in this level */
+  hydraulicCount: number;
+  /** Average hydraulic position 0..1 */
+  hydraulicPosition: number;
+  /** Peak/current hydraulic load ratio 0..1+ */
+  hydraulicLoad: number;
+  hydraulicPhase?: HydraulicPhase;
+  hydraulicOverloaded: boolean;
+  /** Concise critical warning message if deck/hydraulics/water are critical */
+  criticalWarning: string | null;
+  /** Camera zoom percentage (100 = fit) */
+  zoomPct: number;
   specialBadge?: SpecialBadge;
   starsCollected: number;
   starsTotal: number;

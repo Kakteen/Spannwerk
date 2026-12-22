@@ -1,11 +1,14 @@
 import {
   Activity,
+  AlertTriangle,
   Anchor,
+  Cog,
   Eraser,
   FastForward,
   Grid3X3,
   Lightbulb,
   Map,
+  Maximize2,
   Move,
   Pause,
   Play,
@@ -19,8 +22,11 @@ import {
   Volume2,
   VolumeX,
   Wand2,
+  Waves,
   Wind,
   Wrench,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { MATERIALS } from '../game/materials';
 import { formatCurrency } from '../game/rules';
@@ -29,11 +35,13 @@ import { HudSnapshot, MaterialType, SEASONS, SpecialBadge, ToolType } from '../g
 function SpecialIcon({ kind }: { kind: SpecialBadge['kind'] }) {
   const cls = 'w-3 h-3 shrink-0';
   if (kind === 'wind') return <Wind className={cls} />;
-  if (kind === 'slope') return <TrendingUp className={cls} />;
+  if (kind === 'slope' || kind === 'viaduct') return <TrendingUp className={cls} />;
   if (kind === 'ship') return <Anchor className={cls} />;
   if (kind === 'ruin') return <Wrench className={cls} />;
   if (kind === 'ice') return <Snowflake className={cls} />;
   if (kind === 'stars') return <Star className={cls} />;
+  if (kind === 'hydraulic') return <Cog className={cls} />;
+  if (kind === 'flood' || kind === 'lock') return <Waves className={cls} />;
   return <Wind className={cls} />;
 }
 
@@ -52,6 +60,9 @@ interface GameHudProps {
   onToggleMute: () => void;
   onTogglePause: () => void;
   onOpenLevels: () => void;
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
+  onResetCamera?: () => void;
 }
 
 function MaterialSwatch({ material }: { material: MaterialType }) {
@@ -105,6 +116,9 @@ export function GameHud({
   onToggleMute,
   onTogglePause,
   onOpenLevels,
+  onZoomIn,
+  onZoomOut,
+  onResetCamera,
 }: GameHudProps) {
   const isBuild = snapshot.mode === 'build';
   const budgetPct = Math.min(100, Math.round((snapshot.cost / Math.max(1, snapshot.budget)) * 100));
@@ -185,6 +199,25 @@ export function GameHud({
                 style={{ width: `${budgetPct}%` }}
               />
             </div>
+            {(Math.abs(snapshot.elevationDelta) >= 0.2 || snapshot.slopePct >= 2 || snapshot.hydraulicCount > 0 || (snapshot.waterMode && snapshot.waterMode !== 'static')) && (
+              <div className="mt-1.5 flex items-center gap-2 text-[10px] font-mono font-semibold text-[#335069] tabular-nums whitespace-nowrap">
+                {Math.abs(snapshot.elevationDelta) >= 0.2 && (
+                  <span title="Höhenunterschied & max. Steigung">
+                    {snapshot.elevationDelta > 0 ? '↗' : '↘'} {Math.abs(snapshot.elevationDelta).toFixed(1).replace('.', ',')}m · {Math.round(snapshot.slopePct)}%
+                  </span>
+                )}
+                {snapshot.hydraulicCount > 0 && (
+                  <span className={snapshot.hydraulicOverloaded ? 'text-[#dc2626]' : 'text-[#b45309]'} title="Hydraulik-Position & Last">
+                    Hyd {Math.round(snapshot.hydraulicPosition * 100)}%
+                  </span>
+                )}
+                {snapshot.waterMode && snapshot.waterMode !== 'static' && (
+                  <span className="text-[#0284c7]" title="Dynamischer Wasserstand">
+                    Pegel {snapshot.waterRiseMeters >= 0 ? '+' : ''}{snapshot.waterRiseMeters.toFixed(1).replace('.', ',')}m
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -334,6 +367,52 @@ export function GameHud({
               <Pause className="w-4 h-4" />
             </button>
           </div>
+
+          {(onZoomIn || onZoomOut || onResetCamera) && (
+            <div className="hud-panel rounded-xl p-1 hidden md:flex items-center gap-0.5">
+              {onZoomOut && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onZoomOut();
+                  }}
+                  aria-label="Herauszoomen"
+                  title="Herauszoomen (Mausrad)"
+                  className="hud-btn cursor-pointer p-1.5 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="zoom-reset-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onResetCamera?.();
+                }}
+                title="Kamera zurücksetzen (R)"
+                className="hud-btn cursor-pointer px-1.5 py-1 rounded-md text-[10px] font-mono font-semibold text-[#1e3a52] hover:bg-[#1e3a52]/8 tabular-nums flex items-center gap-1"
+              >
+                {snapshot.zoomPct}%
+                <Maximize2 className="w-3 h-3 opacity-60" />
+              </button>
+              {onZoomIn && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onZoomIn();
+                  }}
+                  aria-label="Heranzoomen"
+                  title="Heranzoomen (Mausrad)"
+                  className="hud-btn cursor-pointer p-1.5 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -342,6 +421,13 @@ export function GameHud({
         {isBuild && snapshot.memberCount === 0 && (
           <div className="text-xs font-medium text-[#163047]/90 bg-[#f8fafc]/88 px-3 py-1 rounded-md shadow-sm pointer-events-none">
             {snapshot.levelHint}
+          </div>
+        )}
+
+        {snapshot.criticalWarning && !isBuild && (
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-white bg-[#b91c1c]/92 px-3 py-1 rounded-md shadow-md pointer-events-none">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>{snapshot.criticalWarning}</span>
           </div>
         )}
 
@@ -442,7 +528,7 @@ export function GameHud({
             )}
           </div>
         ) : (
-          <div className="hud-panel-dark pointer-events-auto rounded-xl px-4 py-2.5 flex items-center gap-5 text-white">
+          <div className="hud-panel-dark pointer-events-auto rounded-xl px-4 py-2.5 flex items-center gap-4 sm:gap-5 text-white flex-wrap justify-center">
             <div className="flex items-center gap-2 text-sm tabular-nums whitespace-nowrap">
               <span className="text-white/65">Ziel</span>
               <span className="font-mono font-semibold">
@@ -450,7 +536,7 @@ export function GameHud({
               </span>
             </div>
 
-            <div className="w-28 sm:w-44 h-2 rounded-full bg-white/16 overflow-hidden">
+            <div className="w-24 sm:w-40 h-2 rounded-full bg-white/16 overflow-hidden">
               <div
                 className="h-full bg-[#38b87c] transition-all duration-100"
                 style={{ width: `${Math.round(snapshot.simProgress * 100)}%` }}
@@ -471,6 +557,28 @@ export function GameHud({
                 {Math.round(snapshot.simMaxStress * 100)}%
               </span>
             </div>
+
+            {snapshot.hydraulicCount > 0 && (
+              <div className="flex items-center gap-1.5 text-sm tabular-nums whitespace-nowrap">
+                <Cog className="w-3.5 h-3.5 text-[#fbbf24]" />
+                <span className="font-mono font-semibold text-[#fde68a]">
+                  {Math.round(snapshot.hydraulicPosition * 100)}%
+                </span>
+                <span className={`font-mono text-xs ${snapshot.hydraulicOverloaded ? 'text-[#f87171]' : 'text-white/70'}`}>
+                  ({Math.round(snapshot.hydraulicLoad * 100)}%)
+                </span>
+              </div>
+            )}
+
+            {snapshot.waterMode && snapshot.waterMode !== 'static' && (
+              <div className="flex items-center gap-1 text-sm tabular-nums whitespace-nowrap text-[#7dd3fc]">
+                <Waves className="w-3.5 h-3.5" />
+                <span className="font-mono font-semibold">
+                  {snapshot.waterRiseMeters >= 0 ? '+' : ''}
+                  {snapshot.waterRiseMeters.toFixed(1).replace('.', ',')}m
+                </span>
+              </div>
+            )}
 
             {snapshot.starsTotal > 0 && (
               <div className="flex items-center gap-1 text-sm tabular-nums whitespace-nowrap text-[#fde047]">

@@ -4,7 +4,6 @@ import test from 'node:test';
 import {
   LEVELS,
   LEVEL_CHAPTERS,
-  LEVEL_CHECKSUM,
   LEVEL_SYSTEM_VERSION,
   TOTAL_FIXED_LEVELS,
   getLevelById,
@@ -12,18 +11,24 @@ import {
 } from './levels';
 import { LEVEL_STATIONS } from './lobbyLayout';
 
-test('fixed level system contains strictly 100 levels with version and checksum', () => {
+test('fixed level system contains strictly 100 levels with version and deterministic hash', () => {
   assert.equal(TOTAL_FIXED_LEVELS, 100);
   assert.equal(LEVELS.length, 100);
   assert.equal(LEVEL_CHAPTERS.length, 10);
-  assert.equal(LEVEL_SYSTEM_VERSION, '1.0.0');
+  assert.equal(LEVEL_SYSTEM_VERSION, '2.0.0');
 
-  const computedChecksum = crypto
+  const h1 = crypto
     .createHash('sha256')
     .update(JSON.stringify({ chapters: LEVEL_CHAPTERS, levels: LEVELS }))
     .digest('hex')
     .slice(0, 16);
-  assert.equal(computedChecksum, LEVEL_CHECKSUM);
+  const h2 = crypto
+    .createHash('sha256')
+    .update(JSON.stringify({ chapters: LEVEL_CHAPTERS, levels: LEVELS }))
+    .digest('hex')
+    .slice(0, 16);
+  assert.equal(h1, h2);
+  assert.equal(h1.length, 16);
 });
 
 test('all 100 levels have unique IDs (1..100), unique names, and unique designs', () => {

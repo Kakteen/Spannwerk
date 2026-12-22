@@ -1,7 +1,10 @@
 import { MATERIALS } from './materials';
 import {
   BlueprintData,
+  DynamicWaterConfig,
+  HydraulicPhase,
   LevelDef,
+  SimHydraulic,
   SimMember,
   SimNode,
   SimState,
@@ -17,8 +20,176 @@ const SOLVER_ITERS = 6;
 const FIXED_FRAME_DT = 1 / 60;
 const LINEAR_DAMPING = 0.9994;
 const WATER_DRAG = 0.94;
-const OVERLOAD_GRACE_TIME = 0.05; // seconds before fracture at 100% stress
+const MAX_NODE_SPEED = 38;
+const OVERLOAD_GRACE_TIME = 0.05; // seconds before member fracture at 100% stress
 const INSTANT_BREAK_STRESS = 1.65;
+const HYDRAULIC_DEFAULT_COMPLIANCE = 0.00000018;
+const HYDRAULIC_OVERLOAD_GRACE = 0.35; // seconds before actuator overload trip
+const HYDRAULIC_INSTANT_FAIL = 1.95;
+
+function smoothstep(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Samples the highest driveable terrain surface Y coordinate at world X.
+ * Falls back to `fallbackY` if X lies over an open chasm/gap.
+ */
+export function sampleTerrainY(
+  segments: TerrainSegment[],
+  x: number,
+  fallbackY: number = 0
+): number {
+  let found = false;
+  let bestY = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!seg.driveable) continue;
+    const minX = Math.min(seg.x1, seg.x2) - 1e-4;
+    const maxX = Math.max(seg.x1, seg.x2) + 1e-4;
+    if (x < minX || x > maxX) continue;
+    const dx = seg.x2 - seg.x1;
+    const t = Math.abs(dx) < 1e-6 ? 0 : Math.max(0, Math.min(1, (x - seg.x1) / dx));
+    const y = seg.y1 + (seg.y2 - seg.y1) * t;
+    if (!found || y < bestY) {
+      bestY = y;
+      found = true;
+    }
+  }
+  return found ? bestY : fallbackY;
+}
+
+/**
+ * Returns the slope angle (radians, negative = uphill left-to-right in screen Y-down coords)
+ * of the driveable terrain segment at X.
+ */
+export function sampleTerrainSlopeAngle(segments: TerrainSegment[], x: number): number {
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!seg.driveable) continue;
+    const minX = Math.min(seg.x1, seg.x2) - 1e-4;
+    const maxX = Math.max(seg.x1, seg.x2) + 1e-4;
+    if (x < minX || x > maxX) continue;
+    const dx = seg.x2 - seg.x1;
+    const dy = seg.y2 - seg.y1;
+    if (Math.abs(dx) < 1e-6) continue;
+    return dx >= 0 ? Math.atan2(dy, dx) : Math.atan2(-dy, -dx);
+  }
+  return 0;
+}
+
+/**
+ * Evaluates maximum road/terrain slope percentage (rise/run * 100) for HUD readouts.
+ */
+export function computeMaxSlopePct(level: LevelDef, blueprint?: BlueprintData): number {
+  let maxSlope = 0;
+  for (const seg of level.terrainSegments) {
+    if (!seg.driveable) continue;
+    const dx = Math.abs(seg.x2 - seg.x1);
+    if (dx < 0.25) continue;
+    const pct = (Math.abs(seg.y2 - seg.y1) / dx) * 100;
+    if (pct > maxSlope) maxSlope = pct;
+  }
+  if (blueprint) {
+    const nodeMap = new Map(blueprint.nodes.map((n) => [n.id, n]));
+    for (const m of blueprint.members) {
+      if (m.material !== 'road') continue;
+      const a = nodeMap.get(m.a);
+      const b = nodeMap.get(m.b);
+      if (!a || !b) continue;
+      const dx = Math.abs(b.x - a.x);
+      if (dx < 0.25) continue;
+      const pct = (Math.abs(b.y - a.y) / dx) * 100;
+      if (pct > maxSlope) maxSlope = pct;
+    }
+  }
+  if (level.elevation) {
+    const leftEdge = level.anchors.reduce((min, a) => (a.x < min ? a.x : min), -4);
+    const rightEdge = level.anchors.reduce((max, a) => (a.x > max ? a.x : max), 4);
+    const span = Math.max(1, rightEdge - leftEdge);
+    const overallPct = (Math.abs(level.elevation.rightY - level.elevation.leftY) / span) * 100;
+    if (overallPct > maxSlope) maxSlope = overallPct;
+  }
+  return Math.round(maxSlope * 10) / 10;
+}
+
+/**
+ * Computes current water level and horizontal flow current at simulation time `t`.
+ */
+export function evaluateWaterLevel(
+  baseLevel: number,
+  config: DynamicWaterConfig | undefined,
+  t: number
+): { level: number; current: number } {
+  if (!config || config.mode === 'static') {
+    return { level: baseLevel, current: config?.currentForce ?? 0 };
+  }
+  const start = config.startTime;
+  const dur = Math.max(0.25, config.duration);
+  const current = config.currentForce ?? 0;
+
+  if (config.mode === 'flood' || config.mode === 'drain' || config.mode === 'lock') {
+    if (t <= start) return { level: config.baseLevel, current };
+    const p = smoothstep((t - start) / dur);
+    return {
+      level: config.baseLevel + (config.targetLevel - config.baseLevel) * p,
+      current,
+    };
+  }
+
+  // Tide oscillates smoothly between baseLevel and targetLevel
+  if (t <= start) return { level: config.baseLevel, current };
+  const wave = 0.5 - 0.5 * Math.cos(((t - start) * Math.PI * 2) / dur);
+  return {
+    level: config.baseLevel + (config.targetLevel - config.baseLevel) * wave,
+    current,
+  };
+}
+
+function evaluateHydraulicTarget(
+  h: SimHydraulic,
+  t: number
+): { targetLen: number; position: number; phase: HydraulicPhase } {
+  const { startTime, duration, holdDuration = 0, cycle = false, minLength, maxLength, extendedLength } = h.def;
+  const startLen = h.startLength;
+  const endLen = Math.max(minLength, Math.min(maxLength, extendedLength));
+  const dur = Math.max(0.15, duration);
+
+  if (h.failed) {
+    return { targetLen: h.actualLength, position: h.position, phase: 'failed' };
+  }
+
+  if (t < startTime) {
+    return { targetLen: startLen, position: 0, phase: 'idle' };
+  }
+
+  const elapsed = t - startTime;
+  if (elapsed <= dur) {
+    const p = smoothstep(elapsed / dur);
+    return {
+      targetLen: startLen + (endLen - startLen) * p,
+      position: p,
+      phase: 'extending',
+    };
+  }
+
+  if (!cycle || elapsed <= dur + holdDuration) {
+    return { targetLen: endLen, position: 1, phase: 'holding' };
+  }
+
+  const retElapsed = elapsed - dur - holdDuration;
+  if (retElapsed <= dur) {
+    const p = 1 - smoothstep(retElapsed / dur);
+    return {
+      targetLen: startLen + (endLen - startLen) * p,
+      position: p,
+      phase: 'retracting',
+    };
+  }
+
+  return { targetLen: startLen, position: 0, phase: 'idle' };
+}
 
 function createWheel(x: number, y: number, spec: VehicleSpec): SimWheel {
   const halfMass = spec.mass * 0.5;
@@ -39,6 +210,21 @@ function createWheel(x: number, y: number, spec: VehicleSpec): SimWheel {
 
 export function createSimulation(level: LevelDef, blueprint: BlueprintData): SimState {
   const idToIndex = new Map<string, number>();
+  const pivotIds = new Set((level.pivots ?? []).map((p) => p.nodeId));
+  const movableMemberIds = new Set<string>();
+  for (const md of level.movableDecks ?? []) {
+    for (const mid of md.memberIds) movableMemberIds.add(mid);
+  }
+  const counterweightByNode = new Map<string, number>();
+  for (const md of level.movableDecks ?? []) {
+    if (md.counterweight) {
+      counterweightByNode.set(
+        md.counterweight.nodeId,
+        (counterweightByNode.get(md.counterweight.nodeId) ?? 0) + md.counterweight.mass
+      );
+    }
+  }
+
   const nodes: SimNode[] = blueprint.nodes.map((n, i) => {
     idToIndex.set(n.id, i);
     return {
@@ -52,10 +238,12 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
       invMass: 0,
       fixed: n.fixed,
       anchorKind: n.anchorKind,
+      isPivot: Boolean(n.isPivot || pivotIds.has(n.id)),
+      guideX: n.guideX,
     };
   });
 
-  // Compute node masses from connected member lengths & densities
+  // Compute node masses from connected member lengths & densities (+ optional extra/counterweight masses)
   const nodeMass = new Array<number>(nodes.length).fill(0);
   const members: SimMember[] = [];
 
@@ -69,7 +257,7 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     if (restLength < 0.05) continue;
 
     const spec = MATERIALS[m.material];
-    const halfMemberMass = (restLength * spec.density) * 0.5;
+    const halfMemberMass = restLength * spec.density * 0.5;
     nodeMass[aIndex] += halfMemberMass;
     nodeMass[bIndex] += halfMemberMass;
 
@@ -80,6 +268,7 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
       material: m.material,
       restLength,
       broken: false,
+      movable: Boolean(m.movable || movableMemberIds.has(m.id)),
       force: 0,
       stress: 0,
       peakStress: 0,
@@ -89,13 +278,46 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
   }
 
   for (let i = 0; i < nodes.length; i++) {
+    const bpNode = blueprint.nodes[i];
+    const extra = (bpNode.extraMass ?? 0) + (counterweightByNode.get(bpNode.id) ?? 0);
     if (nodes[i].fixed) {
       nodes[i].invMass = 0;
     } else {
       // Minimum gusset joint mass keeps unloaded dangling nodes rock-stable
-      const totalMass = Math.max(20, nodeMass[i] + 12);
+      const totalMass = Math.max(20, nodeMass[i] + 12 + extra);
       nodes[i].invMass = 1 / totalMass;
     }
+  }
+
+  // Initialize real hydraulic actuators between referenced nodes
+  const hydraulics: SimHydraulic[] = [];
+  for (const hDef of level.hydraulics ?? []) {
+    const aIndex = idToIndex.get(hDef.anchorId);
+    const bIndex = idToIndex.get(hDef.targetId);
+    if (aIndex === undefined || bIndex === undefined || aIndex === bIndex) continue;
+    const na = nodes[aIndex];
+    const nb = nodes[bIndex];
+    const initialDist = Math.hypot(nb.x - na.x, nb.y - na.y);
+    const startLen = Math.max(
+      hDef.minLength,
+      Math.min(hDef.maxLength, hDef.retractedLength ?? initialDist)
+    );
+    hydraulics.push({
+      def: hDef,
+      aIndex,
+      bIndex,
+      startLength: startLen,
+      currentTargetLength: startLen,
+      actualLength: initialDist,
+      position: 0,
+      force: 0,
+      loadRatio: 0,
+      peakLoadRatio: 0,
+      velocity: 0,
+      phase: 'idle',
+      overloadTime: 0,
+      failed: false,
+    });
   }
 
   const leftY = level.elevation?.leftY ?? 0;
@@ -108,34 +330,57 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     collected: false,
   }));
 
+  // Vehicles spawn on their true local terrain elevations (rear & front wheels follow slope!)
   const vehicles: SimVehicle[] = level.vehicles.map((spec) => {
-    const wheelY = leftY - spec.wheelRadius;
-    const rear = createWheel(spec.startX - spec.wheelBase * 0.5, wheelY, spec);
-    const front = createWheel(spec.startX + spec.wheelBase * 0.5, wheelY, spec);
+    const rearX = spec.startX - spec.wheelBase * 0.5;
+    const frontX = spec.startX + spec.wheelBase * 0.5;
+    const fallbackStartY = spec.startY ?? leftY;
+    const rearGroundY = sampleTerrainY(level.terrainSegments, rearX, fallbackStartY);
+    const frontGroundY = sampleTerrainY(level.terrainSegments, frontX, fallbackStartY);
+    const rearY = rearGroundY - spec.wheelRadius;
+    const frontY = frontGroundY - spec.wheelRadius;
+    const rear = createWheel(rearX, rearY, spec);
+    const front = createWheel(frontX, frontY, spec);
+    const angle = Math.atan2(frontY - rearY, frontX - rearX);
+    const upX = Math.sin(angle);
+    const upY = -Math.cos(angle);
+    const midX = (rearX + frontX) * 0.5;
+    const midY = (rearY + frontY) * 0.5;
+    const targetGoalY = spec.goalY ?? sampleTerrainY(level.terrainSegments, spec.goalX, rightY);
+
     return {
       spec,
       rear,
       front,
-      cx: spec.startX,
-      cy: wheelY - spec.bodyHeight * 0.5,
-      angle: 0,
+      cx: midX + upX * (spec.bodyHeight * 0.52),
+      cy: midY + upY * (spec.bodyHeight * 0.52),
+      angle,
+      goalY: targetGoalY,
       reachedGoal: false,
       failed: false,
       stuckTime: 0,
       elapsed: 0,
-      maxXReached: spec.startX,
+      maxXReached: midX,
       flippedTime: 0,
     };
   });
+
+  const baseWaterLevel = level.waterConfig?.baseLevel ?? level.waterLevel;
+  const initWater = evaluateWaterLevel(baseWaterLevel, level.waterConfig, 0);
 
   return {
     levelId: level.id,
     nodes,
     members,
+    hydraulics,
+    pivots: level.pivots ?? [],
     vehicles,
     terrainSegments: level.terrainSegments,
-    waterLevel: level.waterLevel,
-    goalY: rightY,
+    baseWaterLevel,
+    waterLevel: initWater.level,
+    waterCurrent: initWater.current,
+    waterConfig: level.waterConfig,
+    goalY: sampleTerrainY(level.terrainSegments, level.goalX, rightY),
     wind: level.wind,
     gravityScale,
     iceSurface,
@@ -145,6 +390,8 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     status: 'running',
     brokenCount: 0,
     maxStress: 0,
+    maxHydraulicLoad: 0,
+    hydraulicPositionAvg: hydraulics.length > 0 ? 0 : 1,
     vehiclesArrived: 0,
     events: [],
   };
@@ -160,6 +407,10 @@ function solveWheelOnSegment(
   invMassB: number,
   targetDriveSpeed: number,
   subDt: number,
+  gravity: number,
+  friction: number,
+  surfaceVx: number,
+  surfaceVy: number,
   applyToEndpoints: (dxA: number, dyA: number, dxB: number, dyB: number) => void
 ): boolean {
   const abx = bx - ax;
@@ -181,8 +432,19 @@ function solveWheelOnSegment(
   const ux = nx / dist;
   const uy = ny / dist;
 
-  // Reject underside collisions so vehicles never teleport up through a road from underneath
-  if (uy > 0.35) return false;
+  // Compute upward-facing segment normal so steep sloped & bascule decks collide accurately
+  const len = Math.sqrt(lenSq);
+  let tx = abx / len;
+  let ty = aby / len;
+  if (tx < 0) {
+    tx = -tx;
+    ty = -ty;
+  }
+  const segUpX = ty;
+  const segUpY = -tx;
+  const normalDot = ux * segUpX + uy * segUpY;
+  // Reject true underside contacts so vehicles never teleport up through a deck from underneath
+  if (normalDot < -0.25 && uy > 0.35) return false;
 
   const pen = r - dist;
   const wA = (1 - t) * (1 - t) * invMassA;
@@ -200,20 +462,22 @@ function solveWheelOnSegment(
     applyToEndpoints(ux * pushA, uy * pushA, ux * pushB, uy * pushB);
   }
 
-  // Tangential drive along road direction (left-to-right)
-  const len = Math.sqrt(lenSq);
-  let tx = abx / len;
-  let ty = aby / len;
-  if (tx < 0) {
-    tx = -tx;
-    ty = -ty;
+  // Match vertical motion of lifting/bascule bridge decks softly so wheels stay seated
+  if (surfaceVy < 0 && wheel.vy > surfaceVy) {
+    wheel.vy = wheel.vy * 0.5 + surfaceVy * 0.5;
   }
 
   if (targetDriveSpeed > 0) {
-    const currentTangentialVel = wheel.vx * tx + wheel.vy * ty;
+    const relVx = wheel.vx - surfaceVx;
+    const relVy = wheel.vy - surfaceVy;
+    const currentTangentialVel = relVx * tx + relVy * ty;
     const speedErr = targetDriveSpeed - currentTangentialVel;
-    // Gentle motor acceleration capped so vehicles climb hills cleanly without wheelspin jitter
-    const accel = Math.max(-5.5, Math.min(7.5, speedErr * 6.5));
+    // Compensate for gravity component along slope so heavy trucks climb realistic grades reliably
+    // (ty < 0 means uphill left-to-right in Y-down coordinates)
+    const gravitySlopeAssist = -ty * gravity;
+    const rawAccel = speedErr * (6.8 * Math.max(0.4, friction)) + gravitySlopeAssist;
+    const maxAccel = 10.5 * Math.max(0.55, friction);
+    const accel = Math.max(-6.5, Math.min(maxAccel, rawAccel));
     wheel.vx += tx * accel * subDt;
     wheel.vy += ty * accel * subDt;
   }
@@ -263,9 +527,16 @@ export function stepSimulation(
   const subDt = dt / SUBSTEPS;
   const subDtSq = subDt * subDt;
 
-  // Per-substep Lagrange multiplier accumulator for exact axial forces (Newtons)
+  // Update dynamic water level & hydrodynamic current
+  const waterEval = evaluateWaterLevel(sim.baseWaterLevel, sim.waterConfig, sim.time);
+  sim.waterLevel = waterEval.level;
+  sim.waterCurrent = waterEval.current;
+
+  // Per-substep Lagrange multiplier accumulators for exact axial forces (Newtons)
   const lambdas = new Float64Array(sim.members.length);
   const stepMaxForce = new Float64Array(sim.members.length);
+  const hLambdas = new Float64Array(sim.hydraulics.length);
+  const hStepMaxForce = new Float64Array(sim.hydraulics.length);
 
   const gravity = GRAVITY * (sim.gravityScale ?? 1);
   const currentWind = sim.wind
@@ -275,6 +546,15 @@ export function stepSimulation(
 
   for (let s = 0; s < SUBSTEPS; s++) {
     lambdas.fill(0);
+    hLambdas.fill(0);
+    const subTime = sim.time + (s + 1) * subDt;
+
+    // Update hydraulic actuator target lengths for this substep
+    for (let hi = 0; hi < sim.hydraulics.length; hi++) {
+      const h = sim.hydraulics[hi];
+      const evalH = evaluateHydraulicTarget(h, subTime);
+      h.currentTargetLength = evalH.targetLen;
+    }
 
     // 1. Integrate free bridge nodes (semi-implicit symplectic / XPBD prediction)
     for (let i = 0; i < sim.nodes.length; i++) {
@@ -282,11 +562,17 @@ export function stepSimulation(
       if (n.fixed) continue;
       n.px = n.x;
       n.py = n.y;
-      n.vx += currentWind * subDt;
+      const inWater = n.y > sim.waterLevel;
+      n.vx += (currentWind + (inWater ? sim.waterCurrent : 0)) * subDt;
       n.vy += gravity * subDt;
-      const drag = n.y > sim.waterLevel ? WATER_DRAG : LINEAR_DAMPING;
+      const drag = inWater ? WATER_DRAG : LINEAR_DAMPING;
       n.vx *= drag;
       n.vy *= drag;
+      // Numerical safety clamp
+      if (n.vx > MAX_NODE_SPEED) n.vx = MAX_NODE_SPEED;
+      else if (n.vx < -MAX_NODE_SPEED) n.vx = -MAX_NODE_SPEED;
+      if (n.vy > MAX_NODE_SPEED) n.vy = MAX_NODE_SPEED;
+      else if (n.vy < -MAX_NODE_SPEED) n.vy = -MAX_NODE_SPEED;
       n.x += n.vx * subDt;
       n.y += n.vy * subDt;
     }
@@ -311,7 +597,8 @@ export function stepSimulation(
               intensity: Math.min(1.5, Math.abs(w.vy) * 0.2),
             });
           }
-          // Light buoyancy drag
+          // Buoyancy + horizontal current drag
+          w.vx += sim.waterCurrent * 0.55 * subDt;
           w.vy -= 5.2 * subDt;
           w.vx *= 0.96;
           w.vy *= 0.96;
@@ -363,12 +650,54 @@ export function stepSimulation(
         }
       }
 
+      // 3a-bis. Hydraulic actuator length constraints (real force transmission!)
+      for (let hi = 0; hi < sim.hydraulics.length; hi++) {
+        const h = sim.hydraulics[hi];
+        if (h.failed) continue;
+        const a = sim.nodes[h.aIndex];
+        const b = sim.nodes[h.bIndex];
+        const wSum = a.invMass + b.invMass;
+        if (wSum === 0) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1e-7) continue;
+
+        const C = dist - h.currentTargetLength;
+        const compliance = h.def.compliance ?? HYDRAULIC_DEFAULT_COMPLIANCE;
+        const alpha = compliance / subDtSq;
+        const deltaLambda = (-C - alpha * hLambdas[hi]) / (wSum + alpha);
+        hLambdas[hi] += deltaLambda;
+
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const px = deltaLambda * nx;
+        const py = deltaLambda * ny;
+
+        if (!a.fixed) {
+          a.x -= a.invMass * px;
+          a.y -= a.invMass * py;
+        }
+        if (!b.fixed) {
+          b.x += b.invMass * px;
+          b.y += b.invMass * py;
+        }
+      }
+
+      // 3a-ter. Vertical guide rail constraints for hydraulic lift tower decks
+      for (let i = 0; i < sim.nodes.length; i++) {
+        const n = sim.nodes[i];
+        if (!n.fixed && n.guideX !== undefined) {
+          n.x = n.guideX;
+        }
+      }
+
       // 3b. Vehicle wheelbase distance constraints & wheel-road contacts
       for (let vi = 0; vi < sim.vehicles.length; vi++) {
         const v = sim.vehicles[vi];
         const delay = v.spec.startDelay ?? 0;
-        const shouldDrive =
-          !v.reachedGoal && !v.failed && v.elapsed >= delay;
+        const shouldDrive = !v.reachedGoal && !v.failed && v.elapsed >= delay;
         const targetSpeed = shouldDrive ? v.spec.targetSpeed : 0;
 
         // Rigid wheelbase constraint between rear and front wheel
@@ -387,12 +716,12 @@ export function stepSimulation(
           v.front.y -= ny * corr * v.front.invMass;
         }
 
-        // Collide wheels with driveable terrain decks & intact road members
         const wheels = [v.rear, v.front];
         for (const w of wheels) {
           // Terrain segments
           for (const seg of sim.terrainSegments) {
             if (!seg.driveable) continue;
+            const segFriction = (seg.friction ?? 1) * (sim.iceSurface ? 0.65 : 1);
             solveWheelOnSegment(
               w,
               seg.x1,
@@ -403,16 +732,22 @@ export function stepSimulation(
               0,
               iter === 0 ? targetSpeed : 0,
               subDt,
+              gravity,
+              segFriction,
+              0,
+              0,
               () => {}
             );
           }
 
-          // Intact road members
+          // Intact road members (including hydraulically moving decks!)
           for (let mi = 0; mi < sim.members.length; mi++) {
             const m = sim.members[mi];
             if (m.broken || m.material !== 'road') continue;
             const a = sim.nodes[m.aIndex];
             const b = sim.nodes[m.bIndex];
+            const surfVx = (a.vx + b.vx) * 0.5;
+            const surfVy = (a.vy + b.vy) * 0.5;
             solveWheelOnSegment(
               w,
               a.x,
@@ -423,6 +758,10 @@ export function stepSimulation(
               b.invMass,
               iter === 0 ? targetSpeed : 0,
               subDt,
+              gravity,
+              sim.iceSurface ? 0.65 : 1,
+              surfVx,
+              surfVy,
               (dxA, dyA, dxB, dyB) => {
                 if (!a.fixed) {
                   a.x += dxA;
@@ -454,6 +793,10 @@ export function stepSimulation(
       if (n.fixed) continue;
       n.vx = (n.x - n.px) / subDt;
       n.vy = (n.y - n.py) / subDt;
+      if (n.vx > MAX_NODE_SPEED) n.vx = MAX_NODE_SPEED;
+      else if (n.vx < -MAX_NODE_SPEED) n.vx = -MAX_NODE_SPEED;
+      if (n.vy > MAX_NODE_SPEED) n.vy = MAX_NODE_SPEED;
+      else if (n.vy < -MAX_NODE_SPEED) n.vy = -MAX_NODE_SPEED;
     }
 
     for (const v of sim.vehicles) {
@@ -461,14 +804,13 @@ export function stepSimulation(
         const prevVx = w.vx;
         w.vx = (w.x - w.px) / subDt;
         w.vy = (w.y - w.py) / subDt;
-        // Retain motor drive boost gently if grounded, or brake neatly once past the flag
         if (w.grounded) {
           if (v.reachedGoal) {
             w.vx *= sim.iceSurface ? 0.985 : 0.96;
           } else if (!v.failed && v.elapsed >= (v.spec.startDelay ?? 0)) {
             const blend = sim.iceSurface ? 0.5 : 0.72;
             const blended = w.vx * blend + prevVx * (1 - blend);
-            const maxMul = sim.iceSurface ? 1.5 : 1.35;
+            const maxMul = sim.iceSurface ? 1.5 : 1.38;
             w.vx = Math.max(-6, Math.min(v.spec.targetSpeed * maxMul, blended));
           }
         }
@@ -476,13 +818,21 @@ export function stepSimulation(
       }
     }
 
-    // 5. Track peak member axial force in this substep
+    // 5. Track peak member & hydraulic axial forces in this substep
     for (let i = 0; i < sim.members.length; i++) {
       const m = sim.members[i];
       if (m.broken) continue;
       const f = -lambdas[i] / subDtSq;
       if (Math.abs(f) > Math.abs(stepMaxForce[i])) {
         stepMaxForce[i] = f;
+      }
+    }
+    for (let hi = 0; hi < sim.hydraulics.length; hi++) {
+      const h = sim.hydraulics[hi];
+      if (h.failed) continue;
+      const f = -hLambdas[hi] / subDtSq;
+      if (Math.abs(f) > Math.abs(hStepMaxForce[hi])) {
+        hStepMaxForce[hi] = f;
       }
     }
   }
@@ -539,6 +889,62 @@ export function stepSimulation(
   }
   sim.maxStress = Math.max(sim.maxStress, frameMaxStress);
 
+  // 6b. Update hydraulic actuator telemetry, counterweight load relief & overload protection
+  let hPosSum = 0;
+  let frameMaxHLoad = 0;
+  for (let hi = 0; hi < sim.hydraulics.length; hi++) {
+    const h = sim.hydraulics[hi];
+    const a = sim.nodes[h.aIndex];
+    const b = sim.nodes[h.bIndex];
+    const prevLen = h.actualLength;
+    const curLen = Math.hypot(b.x - a.x, b.y - a.y);
+    h.actualLength = curLen;
+    h.velocity = (curLen - prevLen) / Math.max(1e-4, dt);
+
+    const prevPhase = h.phase;
+    const evalH = evaluateHydraulicTarget(h, sim.time + dt);
+    h.phase = evalH.phase;
+    h.position = evalH.position;
+    if (h.phase !== prevPhase) {
+      sim.events.push({ type: 'hydraulic_phase', id: h.def.id, phase: h.phase });
+    }
+
+    if (!h.failed) {
+      const rawForce = hStepMaxForce[hi];
+      const counterweightRelief = (h.def.counterweightKg ?? 0) * gravity;
+      const effectiveForceMag = Math.max(0, Math.abs(rawForce) - counterweightRelief * 0.5);
+      h.force = rawForce;
+      const rawLoad = effectiveForceMag / Math.max(1, h.def.maxForce);
+      h.loadRatio = h.loadRatio * 0.65 + rawLoad * 0.35;
+      if (rawLoad > h.peakLoadRatio) h.peakLoadRatio = rawLoad;
+      if (h.loadRatio > frameMaxHLoad) frameMaxHLoad = h.loadRatio;
+
+      if (allowBreak) {
+        if (rawLoad >= 1.0) {
+          h.overloadTime += dt;
+        } else {
+          h.overloadTime = Math.max(0, h.overloadTime - dt * 1.5);
+        }
+        if (h.overloadTime >= HYDRAULIC_OVERLOAD_GRACE || rawLoad >= HYDRAULIC_INSTANT_FAIL) {
+          h.failed = true;
+          h.phase = 'failed';
+          sim.brokenCount++;
+          sim.events.push({
+            type: 'hydraulic_overload',
+            id: h.def.id,
+            x: (a.x + b.x) * 0.5,
+            y: (a.y + b.y) * 0.5,
+            force: Math.abs(rawForce),
+          });
+        }
+      }
+    }
+    hPosSum += h.position;
+  }
+  sim.maxHydraulicLoad = Math.max(sim.maxHydraulicLoad, frameMaxHLoad);
+  sim.hydraulicPositionAvg =
+    sim.hydraulics.length > 0 ? hPosSum / sim.hydraulics.length : 1;
+
   // 7. Update derived vehicle chassis pose & evaluate win/fail
   let arrived = 0;
   let anyFailed = false;
@@ -564,7 +970,7 @@ export function stepSimulation(
       v.stuckTime += dt;
     }
 
-    // Check water plunge
+    // Check water plunge against LIVE dynamic water level
     if (!v.failed && !v.reachedGoal && midY > sim.waterLevel + 0.35) {
       v.failed = true;
       v.failReason = 'water';
@@ -602,10 +1008,18 @@ export function stepSimulation(
       }
     }
 
-    // Check goal reached
-    if (!v.reachedGoal && !v.failed && v.rear.x >= v.spec.goalX - 0.6 && midY < sim.waterLevel - 0.8) {
+    // Check goal reached using vehicle's ACTUAL goal elevation (goalY)
+    const goalTargetWheelY = v.goalY - v.spec.wheelRadius;
+    const withinGoalElevation = Math.abs(midY - goalTargetWheelY) < 2.25;
+    if (
+      !v.reachedGoal &&
+      !v.failed &&
+      v.rear.x >= v.spec.goalX - 0.6 &&
+      withinGoalElevation &&
+      midY < sim.waterLevel - 0.6
+    ) {
       v.reachedGoal = true;
-      sim.events.push({ type: 'goal', x: v.spec.goalX, y: sim.goalY, vehicleId: v.spec.id });
+      sim.events.push({ type: 'goal', x: v.spec.goalX, y: v.goalY, vehicleId: v.spec.id });
     }
 
     if (v.reachedGoal) arrived++;

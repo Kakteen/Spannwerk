@@ -198,6 +198,9 @@ export default function App() {
               onToggleMute={() => engineRef.current?.toggleMute()}
               onTogglePause={() => engineRef.current?.togglePause()}
               onOpenLevels={handleReturnToLobby}
+              onZoomIn={() => engineRef.current?.zoomBy(1.18)}
+              onZoomOut={() => engineRef.current?.zoomBy(1 / 1.18)}
+              onResetCamera={() => engineRef.current?.fitCamera()}
             />
           )}
 
