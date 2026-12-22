@@ -1,6 +1,6 @@
 {
   "name": "Spannwerk",
-  "description": "2D-Brückenbausimulator mit Echtzeit-Statik, 100 Levels in 10 Kapiteln und verschiedenen Baumaterialien.",
+  "description": "2D-Brückenbausimulator mit Echtzeit-Statik, 300 Levels in 30 Kapiteln und verschiedenen Baumaterialien.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

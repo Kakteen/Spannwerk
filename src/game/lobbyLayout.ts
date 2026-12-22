@@ -1,7 +1,7 @@
 import { LEVEL_CHAPTERS } from './levelGenerator';
 import { LevelProgress } from './types';
 
-export const TOTAL_LOBBY_LEVELS = 100;
+export const TOTAL_LOBBY_LEVELS = 300;
 export const LEVEL_SPACING = 6.4; // meters along road Z axis per level
 export const ROAD_START_Z = 6;
 export const SECRET_ROAD_START_Z = 148;
@@ -20,9 +20,9 @@ export interface BridgeSpanDef {
 }
 
 export interface LevelStation {
-  index: number; // 0..99
+  index: number; // 0..299
   levelId: string;
-  levelNumber: number; // 1..100
+  levelNumber: number; // 1..300
   chapterIndex: number;
   chapterName: string;
   roadX: number;
@@ -64,6 +64,28 @@ export const CHAPTER_BIOMES: BiomePalette[] = [
   // Winter (Levels 76–100: Chapters 8, 9)
   { grass: 0xd8e4ef, hill: 0x8a9ead, accent: 0x3b82f6, tree: 0x274338 }, // Ch 8: Alpenpass (Winter)
   { grass: 0xeaf2f8, hill: 0x9db1c3, accent: 0x1d4ed8, tree: 0x1d362d }, // Ch 9: Meisterwerke (Winter)
+  // Wüste (Levels 101–200: Chapters 10–19)
+  { grass: 0xe4be7d, hill: 0xc67c44, accent: 0xd97706, tree: 0x4d7c3f }, // Ch 10: Goldene Dünen
+  { grass: 0xdfa966, hill: 0xb85e36, accent: 0xc2410c, tree: 0x568242 }, // Ch 11: Canyon der Sonne
+  { grass: 0xd8a863, hill: 0xa9522e, accent: 0x0d9488, tree: 0x2f855a }, // Ch 12: Oasenpfad
+  { grass: 0xe0b772, hill: 0xbd6c3b, accent: 0xb45309, tree: 0x5d8740 }, // Ch 13: Sandsteinbögen
+  { grass: 0xe8cd92, hill: 0xc2894e, accent: 0xea580c, tree: 0x3a8a58 }, // Ch 14: Salzebene
+  { grass: 0xcc8c4d, hill: 0x9d4929, accent: 0xdc2626, tree: 0x46743b }, // Ch 15: Wüstensturm
+  { grass: 0xd39453, hill: 0xa5562e, accent: 0xd97706, tree: 0x4d7a3c }, // Ch 16: Kupferfelsen
+  { grass: 0xdfb569, hill: 0xb56b36, accent: 0x0284c7, tree: 0x358255 }, // Ch 17: Sonnenkraft
+  { grass: 0xd5a35e, hill: 0x9f5932, accent: 0xc2410c, tree: 0x4a763a }, // Ch 18: Königstal
+  { grass: 0xc97b42, hill: 0x8e3c23, accent: 0xf59e0b, tree: 0x2e7d50 }, // Ch 19: Wüsten-Finale
+  // Dschungel (Levels 201–300: Chapters 20–29)
+  { grass: 0x3d944b, hill: 0x266137, accent: 0x059669, tree: 0x1b6b33 }, // Ch 20: Smaragd-Küste
+  { grass: 0x318947, hill: 0x1f5532, accent: 0x10b981, tree: 0x165e2d }, // Ch 21: Lianenschlucht
+  { grass: 0x297d46, hill: 0x1b4d31, accent: 0x0d9488, tree: 0x1f7238 }, // Ch 22: Nebelfälle
+  { grass: 0x379043, hill: 0x225c30, accent: 0x16a34a, tree: 0x18612b }, // Ch 23: Farnwälder
+  { grass: 0x2a7641, hill: 0x1a482c, accent: 0xd97706, tree: 0x1c693a }, // Ch 24: Tempelruinen
+  { grass: 0x2f8d57, hill: 0x1f5a40, accent: 0x14b8a6, tree: 0x166b43 }, // Ch 25: Jade-Becken
+  { grass: 0x419749, hill: 0x296335, accent: 0x65a30d, tree: 0x247832 }, // Ch 26: Bambushügel
+  { grass: 0x27733c, hill: 0x184729, accent: 0xdb2777, tree: 0x155729 }, // Ch 27: Orchideengrat
+  { grass: 0x246b42, hill: 0x16412d, accent: 0x0284c7, tree: 0x145331 }, // Ch 28: Monsun-Grat
+  { grass: 0x328a4b, hill: 0x1e5236, accent: 0xf59e0b, tree: 0x1a6833 }, // Ch 29: Dschungel-Finale
 ];
 
 /**
@@ -89,11 +111,15 @@ export function roadSlopeX(z: number): number {
 }
 
 /**
- * Fixed river crossings along the 640m road, spanning bridges cleanly over valleys.
+ * Fixed river crossings along the 1920m road, spanning bridges cleanly over valleys.
  */
 export const BRIDGE_SPANS: BridgeSpanDef[] = (() => {
   const spans: BridgeSpanDef[] = [];
-  const riverPositions = [29, 86, 150, 214, 278, 342, 406, 470, 534, 598];
+  const riverPositions = [
+    29, 86, 150, 214, 278, 342, 406, 470, 534, 598,
+    662, 726, 790, 854, 918, 982, 1046, 1110, 1174, 1238,
+    1302, 1366, 1430, 1494, 1558, 1622, 1686, 1750, 1814, 1878,
+  ];
   riverPositions.forEach((dist, i) => {
     const centerZ = -dist;
     const halfLen = 9.5;
@@ -117,7 +143,7 @@ function baseRollingHeight(z: number): number {
     2.2 +
     Math.sin(s * 0.018) * 1.8 +
     Math.sin(s * 0.041 + 1.2) * 0.75 +
-    Math.min(5.5, s * 0.0075)
+    Math.min(6.5, s * 0.0038)
   );
 }
 

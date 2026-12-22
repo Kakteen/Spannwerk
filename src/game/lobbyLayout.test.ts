@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BRIDGE_SPANS,
+  CHAPTER_BIOMES,
   getHighestUnlockedIndex,
   isLevelUnlocked,
   LEVEL_STATIONS,
@@ -10,9 +12,11 @@ import {
 } from './lobbyLayout';
 import { LevelProgress } from './types';
 
-test('lobby layout contains exactly 100 deterministic numbered stations', () => {
+test('lobby layout contains exactly 300 deterministic numbered stations across 30 chapters', () => {
   assert.equal(LEVEL_STATIONS.length, TOTAL_LOBBY_LEVELS);
-  assert.equal(TOTAL_LOBBY_LEVELS, 100);
+  assert.equal(TOTAL_LOBBY_LEVELS, 300);
+  assert.equal(CHAPTER_BIOMES.length, 30);
+  assert.equal(BRIDGE_SPANS.length, 30);
 
   for (let i = 0; i < LEVEL_STATIONS.length; i++) {
     const st = LEVEL_STATIONS[i];

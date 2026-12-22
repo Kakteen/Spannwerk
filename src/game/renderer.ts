@@ -127,6 +127,16 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     skyGrad.addColorStop(0.42, '#8d8ea6');
     skyGrad.addColorStop(0.78, '#d4a373');
     skyGrad.addColorStop(1, '#faebd7');
+  } else if (season === 'desert') {
+    skyGrad.addColorStop(0, '#2563eb');
+    skyGrad.addColorStop(0.45, '#60a5fa');
+    skyGrad.addColorStop(0.8, '#fdba74');
+    skyGrad.addColorStop(1, '#fef3c7');
+  } else if (season === 'jungle') {
+    skyGrad.addColorStop(0, '#0f766e');
+    skyGrad.addColorStop(0.46, '#2dd4bf');
+    skyGrad.addColorStop(0.82, '#bef264');
+    skyGrad.addColorStop(1, '#ecfccb');
   } else if (season === 'summer') {
     skyGrad.addColorStop(0, '#3a7bd5');
     skyGrad.addColorStop(0.46, '#60a5fa');
@@ -146,7 +156,14 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   const seedMod = ((level.mountainSeed ?? level.index * 37) % 5);
   const sunX = w * (0.18 + (seedMod === 2 ? 0.64 : seedMod * 0.16));
   const sunY = h * (isAbyss ? 0.28 : mood === 'dawn' || mood === 'twilight' ? 0.34 : season === 'autumn' ? 0.22 : season === 'winter' ? 0.18 : 0.15);
-  const sunHalo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, isAbyss ? 175 : season === 'summer' ? 180 : 140);
+  const sunHalo = ctx.createRadialGradient(
+    sunX,
+    sunY,
+    8,
+    sunX,
+    sunY,
+    isAbyss ? 175 : season === 'desert' ? 210 : season === 'summer' ? 180 : 140
+  );
   if (isAbyss) {
     sunHalo.addColorStop(0, 'rgba(252, 165, 165, 0.72)');
     sunHalo.addColorStop(0.28, 'rgba(220, 38, 38, 0.42)');
@@ -158,6 +175,14 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     sunHalo.addColorStop(0, 'rgba(255, 228, 181, 0.96)');
     sunHalo.addColorStop(0.35, 'rgba(249, 115, 22, 0.38)');
     sunHalo.addColorStop(1, 'rgba(249, 115, 22, 0)');
+  } else if (season === 'desert') {
+    sunHalo.addColorStop(0, 'rgba(255, 251, 224, 0.98)');
+    sunHalo.addColorStop(0.3, 'rgba(251, 146, 60, 0.48)');
+    sunHalo.addColorStop(1, 'rgba(234, 88, 12, 0)');
+  } else if (season === 'jungle') {
+    sunHalo.addColorStop(0, 'rgba(254, 249, 195, 0.92)');
+    sunHalo.addColorStop(0.32, 'rgba(163, 230, 53, 0.32)');
+    sunHalo.addColorStop(1, 'rgba(163, 230, 53, 0)');
   } else if (season === 'winter') {
     sunHalo.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
     sunHalo.addColorStop(0.3, 'rgba(235, 245, 255, 0.42)');
@@ -176,7 +201,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     sunHalo.addColorStop(1, 'rgba(255, 248, 220, 0)');
   }
   ctx.fillStyle = sunHalo;
-  ctx.fillRect(sunX - 190, sunY - 190, 380, 380);
+  ctx.fillRect(sunX - 210, sunY - 210, 420, 420);
 
   // 2. Drifting stylized clouds (screen-space parallax)
   drawClouds(ctx, w, h, worldTime, season, mood, isAbyss);
@@ -412,13 +437,17 @@ function drawClouds(
       ? 'rgba(130, 138, 162, 0.44)'
       : mood === 'storm'
         ? 'rgba(148, 163, 184, 0.52)'
-        : season === 'winter'
-          ? 'rgba(240, 245, 252, 0.82)'
-          : season === 'autumn' || mood === 'golden'
-            ? 'rgba(255, 248, 238, 0.72)'
-            : season === 'summer'
-              ? 'rgba(255, 255, 255, 0.78)'
-              : 'rgba(255, 255, 255, 0.72)';
+        : season === 'desert'
+          ? 'rgba(255, 243, 224, 0.56)'
+          : season === 'jungle'
+            ? 'rgba(236, 253, 245, 0.76)'
+            : season === 'winter'
+              ? 'rgba(240, 245, 252, 0.82)'
+              : season === 'autumn' || mood === 'golden'
+                ? 'rgba(255, 248, 238, 0.72)'
+                : season === 'summer'
+                  ? 'rgba(255, 255, 255, 0.78)'
+                  : 'rgba(255, 255, 255, 0.72)';
   const clouds = [
     { baseX: 0.12, y: 0.14, scale: 1.0, speed: season === 'autumn' ? 8 : 6 },
     { baseX: 0.44, y: 0.09, scale: 1.25, speed: season === 'autumn' ? 6 : 4.5 },
@@ -457,9 +486,13 @@ function drawMountainLayers(
       ? '#74879b'
       : season === 'autumn'
         ? '#6e6761'
-        : season === 'summer'
-          ? '#5b8ec0'
-          : '#8eaec9';
+        : season === 'desert'
+          ? '#d6996b'
+          : season === 'jungle'
+            ? '#3e6e59'
+            : season === 'summer'
+              ? '#5b8ec0'
+              : '#8eaec9';
   ctx.beginPath();
   ctx.moveTo(-40, h);
   const farPeaks: Array<[number, number]> = [
@@ -479,23 +512,43 @@ function drawMountainLayers(
   ctx.closePath();
   ctx.fill();
 
-  // Snow caps on tall peaks
-  ctx.fillStyle =
-    season === 'winter' ? 'rgba(248, 250, 252, 0.95)' : 'rgba(255, 255, 255, 0.52)';
-  for (let i = 1; i < farPeaks.length - 1; i++) {
-    const [fx, dy] = farPeaks[i];
-    if (season !== 'winter' && dy > -145) continue;
-    const size = season === 'winter' ? Math.max(28, -dy * 0.34) : Math.max(20, -dy * 0.22);
-    const px = fx * w + pxOffset * 0.25;
-    const py = horizonY + dy;
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px - size * 0.9, py + size * 0.65);
-    ctx.lineTo(px - size * 0.15, py + size * 0.45);
-    ctx.lineTo(px + size * 0.25, py + size * 0.62);
-    ctx.lineTo(px + size * 0.95, py + size * 0.58);
-    ctx.closePath();
-    ctx.fill();
+  // Snow caps on alpine peaks, sunlit mesa streaks in desert, misty cloud crests in jungle
+  if (season === 'desert') {
+    ctx.fillStyle = 'rgba(253, 186, 116, 0.34)';
+    for (let i = 1; i < farPeaks.length - 1; i += 2) {
+      const [fx, dy] = farPeaks[i];
+      const px = fx * w + pxOffset * 0.25;
+      const py = horizonY + dy + 16;
+      ctx.fillRect(px - 26, py, 52, 8);
+    }
+  } else if (season === 'jungle') {
+    ctx.fillStyle = 'rgba(209, 250, 229, 0.22)';
+    for (let i = 1; i < farPeaks.length - 1; i += 2) {
+      const [fx, dy] = farPeaks[i];
+      const px = fx * w + pxOffset * 0.25;
+      const py = horizonY + dy + 35;
+      ctx.beginPath();
+      ctx.ellipse(px, py, 68, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    ctx.fillStyle =
+      season === 'winter' ? 'rgba(248, 250, 252, 0.95)' : 'rgba(255, 255, 255, 0.52)';
+    for (let i = 1; i < farPeaks.length - 1; i++) {
+      const [fx, dy] = farPeaks[i];
+      if (season !== 'winter' && dy > -145) continue;
+      const size = season === 'winter' ? Math.max(28, -dy * 0.34) : Math.max(20, -dy * 0.22);
+      const px = fx * w + pxOffset * 0.25;
+      const py = horizonY + dy;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px - size * 0.9, py + size * 0.65);
+      ctx.lineTo(px - size * 0.15, py + size * 0.45);
+      ctx.lineTo(px + size * 0.25, py + size * 0.62);
+      ctx.lineTo(px + size * 0.95, py + size * 0.58);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   // Mid range
@@ -504,9 +557,13 @@ function drawMountainLayers(
       ? '#55687b'
       : season === 'autumn'
         ? '#785e4f'
-        : season === 'summer'
-          ? '#475e74'
-          : '#5a8071';
+        : season === 'desert'
+          ? '#aa5831'
+          : season === 'jungle'
+            ? '#244a39'
+            : season === 'summer'
+              ? '#475e74'
+              : '#5a8071';
   ctx.beginPath();
   ctx.moveTo(-40, h);
   const midPeaks: Array<[number, number]> = [
@@ -611,22 +668,39 @@ function drawCliffsAndRoads(ctx: CanvasRenderingContext2D, level: LevelDef, seas
       }
     } else if (cliff.kind === 'pier') {
       // Stone rock pier in river
-      ctx.fillStyle = season === 'winter' ? '#5a626a' : '#736d66';
+      ctx.fillStyle =
+        season === 'winter'
+          ? '#5a626a'
+          : season === 'desert'
+            ? '#a35d3a'
+            : season === 'jungle'
+              ? '#3f5246'
+              : '#736d66';
       ctx.fill();
-      ctx.strokeStyle = season === 'winter' ? '#3d444b' : '#534e48';
+      ctx.strokeStyle =
+        season === 'winter'
+          ? '#3d444b'
+          : season === 'desert'
+            ? '#6d391f'
+            : season === 'jungle'
+              ? '#243129'
+              : '#534e48';
       ctx.lineWidth = 0.05;
       ctx.stroke();
       // Concrete foundation pad on top of pier
       const topL = pts[0].x;
       const topR = pts[1].x;
       const topY = pts[0].y;
-      ctx.fillStyle = '#bfc6cb';
+      ctx.fillStyle = season === 'desert' ? '#e7d3be' : '#bfc6cb';
       ctx.fillRect(topL - 0.12, topY - 0.06, topR - topL + 0.24, 0.32);
-      ctx.fillStyle = '#8a949c';
+      ctx.fillStyle = season === 'desert' ? '#b89f87' : '#8a949c';
       ctx.fillRect(topL - 0.12, topY + 0.22, topR - topL + 0.24, 0.08);
       if (season === 'winter') {
         ctx.fillStyle = '#f8fafc';
         ctx.fillRect(topL - 0.14, topY - 0.09, topR - topL + 0.28, 0.06);
+      } else if (season === 'jungle') {
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(topL - 0.12, topY - 0.07, topR - topL + 0.24, 0.06);
       }
     } else {
       // Earthy low-poly rock strata cliff with crisp geometric facets (dark basalt for Level -1)
@@ -639,6 +713,14 @@ function drawCliffsAndRoads(ctx: CanvasRenderingContext2D, level: LevelDef, seas
         grad.addColorStop(0, '#5f6974');
         grad.addColorStop(0.5, '#444d57');
         grad.addColorStop(1, '#2c333a');
+      } else if (season === 'desert') {
+        grad.addColorStop(0, '#be6e42');
+        grad.addColorStop(0.5, '#8f4725');
+        grad.addColorStop(1, '#592711');
+      } else if (season === 'jungle') {
+        grad.addColorStop(0, '#465d4c');
+        grad.addColorStop(0.5, '#2e3f33');
+        grad.addColorStop(1, '#1a261e');
       } else if (season === 'autumn') {
         grad.addColorStop(0, '#8c5d41');
         grad.addColorStop(0.5, '#6a432c');
@@ -665,9 +747,13 @@ function drawCliffsAndRoads(ctx: CanvasRenderingContext2D, level: LevelDef, seas
       ctx.fillStyle =
         season === 'winter'
           ? 'rgba(224, 242, 254, 0.08)'
-          : season === 'autumn'
-            ? 'rgba(254, 240, 138, 0.09)'
-            : 'rgba(255, 240, 218, 0.08)';
+          : season === 'desert'
+            ? 'rgba(253, 224, 171, 0.14)'
+            : season === 'jungle'
+              ? 'rgba(110, 231, 183, 0.07)'
+              : season === 'autumn'
+                ? 'rgba(254, 240, 138, 0.09)'
+                : 'rgba(255, 240, 218, 0.08)';
       ctx.beginPath();
       ctx.moveTo(edgeX, 0);
       ctx.lineTo(edgeX + dir * 2.2, 0);
@@ -746,6 +832,38 @@ function drawCliffsAndRoads(ctx: CanvasRenderingContext2D, level: LevelDef, seas
           ctx.arc(sx, topY + 0.48, 0.12, 0, Math.PI);
           ctx.fill();
         }
+      } else if (season === 'desert') {
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(topLeft, topY + 0.1, topRight - topLeft, 0.44);
+        ctx.fillStyle = '#c2410c';
+        ctx.fillRect(topLeft, topY + 0.46, topRight - topLeft, 0.16);
+        ctx.fillStyle = 'rgba(69, 26, 3, 0.24)';
+        ctx.fillRect(topLeft, topY + 0.62, topRight - topLeft, 0.12);
+        for (let sx = topLeft + 0.45; sx < topRight - 0.4; sx += 1.05) {
+          ctx.fillStyle = Math.floor(Math.abs(sx * 7)) % 2 === 0 ? '#a16207' : '#fef08a';
+          ctx.beginPath();
+          ctx.arc(sx, topY + 0.24, 0.055, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (season === 'jungle') {
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(topLeft, topY + 0.1, topRight - topLeft, 0.44);
+        ctx.fillStyle = '#047857';
+        ctx.fillRect(topLeft, topY + 0.46, topRight - topLeft, 0.16);
+        ctx.fillStyle = 'rgba(6, 78, 59, 0.28)';
+        ctx.fillRect(topLeft, topY + 0.62, topRight - topLeft, 0.12);
+        // Hanging moss tendrils & tropical blooms along the ledge
+        const jFlowers = ['#f43f5e', '#facc15', '#c084fc'];
+        for (let jx = topLeft + 0.38; jx < topRight - 0.35; jx += 0.78) {
+          ctx.fillStyle = '#059669';
+          ctx.beginPath();
+          ctx.arc(jx, topY + 0.56, 0.11, 0, Math.PI);
+          ctx.fill();
+          ctx.fillStyle = jFlowers[Math.floor(Math.abs(jx * 9)) % jFlowers.length];
+          ctx.beginPath();
+          ctx.arc(jx + 0.18, topY + 0.22, 0.05, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (season === 'autumn') {
         ctx.fillStyle = '#b8860b';
         ctx.fillRect(topLeft, topY + 0.1, topRight - topLeft, 0.44);
@@ -782,7 +900,15 @@ function drawCliffsAndRoads(ctx: CanvasRenderingContext2D, level: LevelDef, seas
       }
 
       // Asphalt approach roadway on cliff top (flush at topY, icy frost sheen when iceSurface is enabled)
-      ctx.fillStyle = level.iceSurface ? '#6488a6' : season === 'winter' ? '#334155' : '#3b4550';
+      ctx.fillStyle = level.iceSurface
+        ? '#6488a6'
+        : season === 'winter'
+          ? '#334155'
+          : season === 'desert'
+            ? '#52443a'
+            : season === 'jungle'
+              ? '#2c3933'
+              : '#3b4550';
       ctx.fillRect(topLeft, topY, topRight - topLeft, 0.24);
       ctx.fillStyle = level.iceSurface ? '#bae6fd' : '#252d36';
       ctx.fillRect(topLeft, topY + (level.iceSurface ? 0 : 0.2), topRight - topLeft, level.iceSurface ? 0.06 : 0.05);
@@ -798,9 +924,9 @@ function drawCliffsAndRoads(ctx: CanvasRenderingContext2D, level: LevelDef, seas
 
       // Concrete abutment block at gap edge
       const blockX = cliff.kind === 'left' ? edgeX - 0.58 : edgeX - 0.02;
-      ctx.fillStyle = '#cfd5da';
+      ctx.fillStyle = season === 'desert' ? '#e5d3be' : '#cfd5da';
       ctx.fillRect(blockX, topY, 0.6, 0.68);
-      ctx.fillStyle = '#9aa4ad';
+      ctx.fillStyle = season === 'desert' ? '#b89f87' : '#9aa4ad';
       ctx.fillRect(blockX, topY + 0.46, 0.6, 0.22);
       ctx.strokeStyle = '#626d78';
       ctx.lineWidth = 0.035;
@@ -825,6 +951,92 @@ function drawTree(
   ctx.save();
   ctx.translate(tree.x, tree.y);
   ctx.scale(tree.scale, tree.scale);
+
+  if (season === 'desert') {
+    if (tree.variant === 1) {
+      // Desert date palm
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 0.18;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-0.18 + sway, -1.05, 0.08 + sway * 1.8, -2.05);
+      ctx.stroke();
+      const headX = 0.08 + sway * 1.8;
+      const headY = -2.05;
+      ctx.fillStyle = '#65a30d';
+      for (const a of [-2.6, -1.9, -1.2, -0.4, 0.3]) {
+        ctx.save();
+        ctx.translate(headX, headY);
+        ctx.rotate(a + sway * 0.5);
+        ctx.beginPath();
+        ctx.ellipse(0.55, 0, 0.58, 0.13, 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      // Tall Saguaro cactus
+      ctx.fillStyle = tree.variant === 0 ? '#2e7d32' : '#388e3c';
+      ctx.strokeStyle = '#1b5e20';
+      ctx.lineWidth = 0.04;
+      ctx.beginPath();
+      ctx.roundRect(-0.14, -2.05, 0.28, 2.05, [0.14, 0.14, 0, 0]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(-0.54, -1.52, 0.2, 0.55, [0.1, 0.1, 0.06, 0.06]);
+      ctx.roundRect(-0.54, -1.12, 0.42, 0.18, 0.08);
+      ctx.roundRect(0.34, -1.72, 0.2, 0.6, [0.1, 0.1, 0.06, 0.06]);
+      ctx.roundRect(0.12, -1.25, 0.42, 0.18, 0.08);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (season === 'jungle') {
+    // Tropical rainforest broadleaf tree / palm with multi-dome canopy & hanging vines
+    ctx.fillStyle = '#5c3a21';
+    ctx.beginPath();
+    ctx.moveTo(-0.12, 0);
+    ctx.lineTo(-0.08, -1.25);
+    ctx.lineTo(0.08 + sway, -1.25);
+    ctx.lineTo(0.14, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    const domes =
+      tree.variant === 0
+        ? ['#065f46', '#047857', '#10b981']
+        : tree.variant === 1
+          ? ['#14532d', '#15803d', '#22c55e']
+          : ['#115e59', '#0d9488', '#34d399'];
+
+    ctx.fillStyle = domes[0];
+    ctx.beginPath();
+    ctx.arc(-0.35 + sway, -1.35, 0.54, 0, Math.PI * 2);
+    ctx.arc(0.38 + sway, -1.32, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = domes[1];
+    ctx.beginPath();
+    ctx.arc(sway * 1.4, -1.78, 0.66, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = domes[2];
+    ctx.beginPath();
+    ctx.arc(-0.12 + sway * 1.6, -2.02, 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    // Hanging vines
+    ctx.strokeStyle = '#16a34a';
+    ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    ctx.moveTo(-0.55 + sway, -1.25);
+    ctx.lineTo(-0.52 + sway * 1.5, -0.58);
+    ctx.moveTo(0.45 + sway, -1.25);
+    ctx.lineTo(0.48 + sway * 1.5, -0.68);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
 
   // Trunk
   ctx.fillStyle = season === 'winter' ? '#4a3b32' : season === 'autumn' ? '#5a351e' : '#6c4f3a';
@@ -965,6 +1177,14 @@ function drawWaterBack(
     grad.addColorStop(0, '#7f1d1d');
     grad.addColorStop(0.35, '#450a0a');
     grad.addColorStop(1, '#1a0608');
+  } else if (season === 'desert') {
+    grad.addColorStop(0, '#2dd4bf');
+    grad.addColorStop(0.35, '#0d9488');
+    grad.addColorStop(1, '#115e59');
+  } else if (season === 'jungle') {
+    grad.addColorStop(0, '#34d399');
+    grad.addColorStop(0.35, '#059669');
+    grad.addColorStop(1, '#064e3b');
   } else if (season === 'winter') {
     grad.addColorStop(0, '#93c5fd');
     grad.addColorStop(0.35, '#60a5fa');
@@ -1468,19 +1688,43 @@ function drawWeatherOverlay(
       ctx.fill();
       ctx.restore();
     }
-  } else {
-    // Summer: warm floating sunbeams & dust motes
-    const moteCount = 20;
-    ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
-    for (let i = 0; i < moteCount; i++) {
-      const x = ((i * 179 + Math.sin(time * 0.7 + i) * 20) % w + w) % w;
-      const y = ((i * 223 - time * 12 + Math.cos(time * 0.9 + i) * 14) % h + h) % h;
-      const r = 1.2 + (i % 3) * 0.8;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+    } else if (season === 'desert') {
+      // Drifting golden sand gusts & shimmering amber heat motes
+      const sandCount = 34;
+      for (let i = 0; i < sandCount; i++) {
+        const speedX = 48 + (i % 5) * 14;
+        const x = ((i * 157.3 + time * speedX) % (w + 60)) - 30;
+        const y = ((i * 197.1 + Math.sin(time * 1.4 + i) * 16) % (h + 30)) - 15;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(253, 224, 171, 0.42)' : 'rgba(251, 146, 60, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 3.6 + (i % 3), 1.3, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (season === 'jungle') {
+      // Floating luminous rainforest fireflies & drifting misty spores
+      const flyCount = 30;
+      for (let i = 0; i < flyCount; i++) {
+        const x = ((i * 173.7 + Math.sin(time * 0.9 + i * 1.3) * 28) % w + w) % w;
+        const y = ((i * 211.3 - time * (10 + (i % 3) * 4) + Math.cos(time * 1.1 + i) * 18) % h + h) % h;
+        const glowAlpha = 0.25 + 0.38 * (0.5 + 0.5 * Math.sin(time * 3.1 + i * 1.7));
+        ctx.fillStyle = `rgba(190, 242, 100, ${glowAlpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(x, y, 1.8 + (i % 3) * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Summer: warm floating sunbeams & dust motes
+      const moteCount = 20;
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
+      for (let i = 0; i < moteCount; i++) {
+        const x = ((i * 179 + Math.sin(time * 0.7 + i) * 20) % w + w) % w;
+        const y = ((i * 223 - time * 12 + Math.cos(time * 0.9 + i) * 14) % h + h) % h;
+        const r = 1.2 + (i % 3) * 0.8;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-  }
   ctx.restore();
 }
 

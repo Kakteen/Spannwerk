@@ -318,7 +318,7 @@ export class LobbySceneController {
   private stationNodes: StationNode[] = [];
   private hitboxes: THREE.Mesh[] = [];
   private cloudGroups: { group: THREE.Group; baseX: number; speed: number; phase: number }[] = [];
-  private waterMaterials: THREE.MeshStandardMaterial[] = [];
+  private waterMaterials: { mat: THREE.MeshStandardMaterial; emissiveHex: number }[] = [];
   private sparkParticles: SparkParticle[] = [];
   private sparkGeo: THREE.OctahedronGeometry;
   private sparkMat: THREE.MeshBasicMaterial;
@@ -333,8 +333,14 @@ export class LobbySceneController {
   private secretStars = 0;
   private readonly daySkyColor = new THREE.Color(0xaed6f2);
   private readonly dayFogColor = new THREE.Color(0xbfe0f5);
+  private readonly desertSkyColor = new THREE.Color(0xf4ca94);
+  private readonly desertFogColor = new THREE.Color(0xf5d6ad);
+  private readonly jungleSkyColor = new THREE.Color(0x9bd7c4);
+  private readonly jungleFogColor = new THREE.Color(0xb0e1d1);
   private readonly abyssSkyColor = new THREE.Color(0x1f1722);
   private readonly abyssFogColor = new THREE.Color(0x2d1d26);
+  private scratchBaseSky = new THREE.Color();
+  private scratchBaseFog = new THREE.Color();
   private scratchSkyColor = new THREE.Color();
   private scratchFogColor = new THREE.Color();
 
@@ -519,7 +525,7 @@ export class LobbySceneController {
   private buildTerrain() {
     const zStart = SECRET_ROAD_START_Z + 38;
     const zEnd = ROAD_END_Z - 48;
-    const segZ = 250;
+    const segZ = 720;
     const segX = 28;
     const halfWidth = 82;
 
@@ -530,9 +536,18 @@ export class LobbySceneController {
     const grass = new THREE.Color();
     const hill = new THREE.Color();
     const sand = new THREE.Color(0xcab68b);
-    const rock = new THREE.Color(0x7c8691);
-    const snow = new THREE.Color(0xf2f6fb);
-    const riverbed = new THREE.Color(0x4c7c7d);
+    const rockClassic = new THREE.Color(0x7c8691);
+    const rockDesert = new THREE.Color(0xb25432);
+    const rockJungle = new THREE.Color(0x385844);
+    const rock = new THREE.Color();
+    const snowClassic = new THREE.Color(0xf2f6fb);
+    const capDesert = new THREE.Color(0xeac88a);
+    const capJungle = new THREE.Color(0x5c8b6e);
+    const peakCap = new THREE.Color();
+    const riverbedClassic = new THREE.Color(0x4c7c7d);
+    const riverbedDesert = new THREE.Color(0x2d7f7a);
+    const riverbedJungle = new THREE.Color(0x215c48);
+    const riverbed = new THREE.Color();
     const tmp = new THREE.Color();
 
     for (let iz = 0; iz <= segZ; iz++) {
@@ -541,6 +556,29 @@ export class LobbySceneController {
       const rx = roadCenterX(z);
       const ry = roadHeightY(z);
       sampleBiome(z, grass, hill);
+
+      const ch = Math.max(0, -z / (LEVEL_SPACING * 10));
+      const dIn = Math.max(0, Math.min(1, (ch - 9.3) / 0.9));
+      const dOut = Math.max(0, Math.min(1, (ch - 19.3) / 0.9));
+      const desertW = dIn * (1 - dOut);
+      const jungleW = dOut;
+      const classicW = Math.max(0, 1 - desertW - jungleW);
+
+      rock.setRGB(
+        rockClassic.r * classicW + rockDesert.r * desertW + rockJungle.r * jungleW,
+        rockClassic.g * classicW + rockDesert.g * desertW + rockJungle.g * jungleW,
+        rockClassic.b * classicW + rockDesert.b * desertW + rockJungle.b * jungleW
+      );
+      peakCap.setRGB(
+        snowClassic.r * classicW + capDesert.r * desertW + capJungle.r * jungleW,
+        snowClassic.g * classicW + capDesert.g * desertW + capJungle.g * jungleW,
+        snowClassic.b * classicW + capDesert.b * desertW + capJungle.b * jungleW
+      );
+      riverbed.setRGB(
+        riverbedClassic.r * classicW + riverbedDesert.r * desertW + riverbedJungle.r * jungleW,
+        riverbedClassic.g * classicW + riverbedDesert.g * desertW + riverbedJungle.g * jungleW,
+        riverbedClassic.b * classicW + riverbedDesert.b * desertW + riverbedJungle.b * jungleW
+      );
 
       for (let ix = 0; ix <= segX; ix++) {
         // Non-linear X spacing: denser near road, wider on distant mountains
@@ -560,7 +598,7 @@ export class LobbySceneController {
           const t = (relH + 2.6) / 1.5;
           blendColor(riverbed, sand, t, tmp);
         } else if (dist > 44 && relH > 12.5) {
-          blendColor(rock, snow, Math.min(1, (relH - 12.5) / 5.5), tmp);
+          blendColor(rock, peakCap, Math.min(1, (relH - 12.5) / 5.5), tmp);
         } else if (relH > 7.5) {
           blendColor(hill, rock, Math.min(1, (relH - 7.5) / 6.0), tmp);
         } else {
@@ -614,7 +652,7 @@ export class LobbySceneController {
   private buildRoad() {
     const zStart = SECRET_ROAD_START_Z + 22;
     const zEnd = ROAD_END_Z - 14;
-    const steps = 385;
+    const steps = 1150;
     const hw = ROAD_HALF_WIDTH;
 
     const topPos: number[] = [];
@@ -701,7 +739,7 @@ export class LobbySceneController {
     );
     this.scene.add(new THREE.Mesh(sideGeo, sideMat));
 
-    // Scenic stone gate at the end of Level 100
+    // Scenic stone gate at the end of Level 300
     const endZ = LEVEL_STATIONS[TOTAL_LOBBY_LEVELS - 1].roadZ - 8;
     const endX = roadCenterX(endZ);
     const endY = roadHeightY(endZ);
@@ -734,18 +772,22 @@ export class LobbySceneController {
 
     for (const span of BRIDGE_SPANS) {
       const cx = roadCenterX(span.centerZ);
+      const isJungleWater = span.centerZ <= -1260;
+      const isDesertWater = !isJungleWater && span.centerZ <= -620;
+      const waterHex = isJungleWater ? 0x169c6d : isDesertWater ? 0x20b2aa : 0x3ea4d4;
+      const emissiveHex = isJungleWater ? 0x08422d : isDesertWater ? 0x0a4a4c : 0x0b3a54;
 
       // River water ribbon
       const wMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x3ea4d4,
+          color: waterHex,
           roughness: 0.22,
           metalness: 0.15,
           transparent: true,
           opacity: 0.88,
         })
       );
-      this.waterMaterials.push(wMat);
+      this.waterMaterials.push({ mat: wMat, emissiveHex });
       const water = new THREE.Mesh(waterGeo, wMat);
       water.rotation.x = -Math.PI / 2;
       water.position.set(cx, span.waterY, span.centerZ);
@@ -1285,26 +1327,32 @@ export class LobbySceneController {
 
   private buildScenery() {
     const rng = seededRng(202604);
-    const treeMatrices: THREE.Matrix4[] = [];
-    const treeColors: THREE.Color[] = [];
+    const pineMatrices: THREE.Matrix4[] = [];
+    const pineColors: THREE.Color[] = [];
+    const cactusMatrices: THREE.Matrix4[] = [];
+    const cactusColors: THREE.Color[] = [];
+    const desertPalmMatrices: THREE.Matrix4[] = [];
+    const desertPalmColors: THREE.Color[] = [];
+    const jungleMatrices: THREE.Matrix4[] = [];
+    const jungleColors: THREE.Color[] = [];
     const rockMatrices: THREE.Matrix4[] = [];
+    const rockColors: THREE.Color[] = [];
+
     const dummy = new THREE.Object3D();
     const grassTmp = new THREE.Color();
     const hillTmp = new THREE.Color();
 
     for (let z = ROAD_START_Z + 18; z > ROAD_END_Z - 26; z -= 3.6) {
       const rx = roadCenterX(z);
-      const bridge = findBridgeAt(z);
       sampleBiome(z, grassTmp, hillTmp);
 
-      // 3 trees per band on each side
-      for (let side of [-1, 1]) {
+      // 2 flora clusters per side
+      for (const side of [-1, 1]) {
         for (let k = 0; k < 2; k++) {
           const offset = 10.5 + rng() * 38;
           const x = rx + side * offset;
           const zz = z + (rng() - 0.5) * 3.0;
           const y = groundHeightAt(x, zz);
-          // Skip all river channels cleanly across every chapter height
           let inRiver = false;
           for (let bi = 0; bi < BRIDGE_SPANS.length; bi++) {
             const b = BRIDGE_SPANS[bi];
@@ -1332,12 +1380,32 @@ export class LobbySceneController {
           dummy.rotation.set(0, rng() * Math.PI * 2, 0);
           dummy.scale.set(s, s * (0.9 + rng() * 0.35), s);
           dummy.updateMatrix();
-          treeMatrices.push(dummy.matrix.clone());
 
-          const chapterIdx = Math.max(0, Math.min(CHAPTER_BIOMES.length - 1, Math.floor(Math.max(0, -zz / LEVEL_SPACING) / 10)));
+          const chapterIdx = Math.max(
+            0,
+            Math.min(CHAPTER_BIOMES.length - 1, Math.floor(Math.max(0, -zz / LEVEL_SPACING) / 10))
+          );
           const tc = new THREE.Color(CHAPTER_BIOMES[chapterIdx].tree);
           tc.offsetHSL((rng() - 0.5) * 0.04, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.07);
-          treeColors.push(tc);
+
+          if (chapterIdx >= 20) {
+            // Jungle broadleaf canopy
+            jungleMatrices.push(dummy.matrix.clone());
+            jungleColors.push(tc);
+          } else if (chapterIdx >= 10) {
+            // Desert: mix of Saguaro cacti and desert oasis palms
+            if (rng() > 0.32) {
+              cactusMatrices.push(dummy.matrix.clone());
+              cactusColors.push(tc);
+            } else {
+              desertPalmMatrices.push(dummy.matrix.clone());
+              desertPalmColors.push(tc);
+            }
+          } else {
+            // Classic alpine pines
+            pineMatrices.push(dummy.matrix.clone());
+            pineColors.push(tc);
+          }
         }
 
         // Occasional rock cluster (outside river water)
@@ -1360,61 +1428,176 @@ export class LobbySceneController {
           dummy.scale.set(s * 1.25, s * 0.72, s);
           dummy.updateMatrix();
           rockMatrices.push(dummy.matrix.clone());
+
+          const chapterIdx = Math.max(
+            0,
+            Math.min(CHAPTER_BIOMES.length - 1, Math.floor(Math.max(0, -zz / LEVEL_SPACING) / 10))
+          );
+          const rc = new THREE.Color(
+            chapterIdx >= 20 ? 0x4b6352 : chapterIdx >= 10 ? 0xb9653b : 0x8a95a1
+          );
+          rc.offsetHSL((rng() - 0.5) * 0.02, 0, (rng() - 0.5) * 0.06);
+          rockColors.push(rc);
         }
       }
     }
 
-    // Instanced 3-part pine trees (trunk + lower cone + upper cone)
-    const trunkGeo = this.trackGeo(new THREE.CylinderGeometry(0.18, 0.28, 1.35, 6));
-    trunkGeo.translate(0, 0.68, 0);
-    const coneLowGeo = this.trackGeo(new THREE.ConeGeometry(1.35, 2.35, 7));
-    coneLowGeo.translate(0, 2.1, 0);
-    const coneHighGeo = this.trackGeo(new THREE.ConeGeometry(0.95, 1.9, 7));
-    coneHighGeo.translate(0, 3.35, 0);
-
     const trunkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x6f4a2b, roughness: 0.92 }));
     const foliageMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true }));
 
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeMatrices.length);
-    const conesLow = new THREE.InstancedMesh(coneLowGeo, foliageMat, treeMatrices.length);
-    const conesHigh = new THREE.InstancedMesh(coneHighGeo, foliageMat, treeMatrices.length);
+    // 1. Classic 3-part pine trees
+    if (pineMatrices.length > 0) {
+      const trunkGeo = this.trackGeo(new THREE.CylinderGeometry(0.18, 0.28, 1.35, 6));
+      trunkGeo.translate(0, 0.68, 0);
+      const coneLowGeo = this.trackGeo(new THREE.ConeGeometry(1.35, 2.35, 7));
+      coneLowGeo.translate(0, 2.1, 0);
+      const coneHighGeo = this.trackGeo(new THREE.ConeGeometry(0.95, 1.9, 7));
+      coneHighGeo.translate(0, 3.35, 0);
 
-    treeMatrices.forEach((m, i) => {
-      trunks.setMatrixAt(i, m);
-      conesLow.setMatrixAt(i, m);
-      conesHigh.setMatrixAt(i, m);
-      conesLow.setColorAt(i, treeColors[i]);
-      const lighter = treeColors[i].clone().offsetHSL(0, 0, 0.06);
-      conesHigh.setColorAt(i, lighter);
-    });
-    trunks.instanceMatrix.needsUpdate = true;
-    conesLow.instanceMatrix.needsUpdate = true;
-    conesHigh.instanceMatrix.needsUpdate = true;
-    if (conesLow.instanceColor) conesLow.instanceColor.needsUpdate = true;
-    if (conesHigh.instanceColor) conesHigh.instanceColor.needsUpdate = true;
-    trunks.computeBoundingSphere();
-    conesLow.computeBoundingSphere();
-    conesHigh.computeBoundingSphere();
-    this.scene.add(trunks, conesLow, conesHigh);
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pineMatrices.length);
+      const conesLow = new THREE.InstancedMesh(coneLowGeo, foliageMat, pineMatrices.length);
+      const conesHigh = new THREE.InstancedMesh(coneHighGeo, foliageMat, pineMatrices.length);
 
-    // Instanced boulders
+      pineMatrices.forEach((m, i) => {
+        trunks.setMatrixAt(i, m);
+        conesLow.setMatrixAt(i, m);
+        conesHigh.setMatrixAt(i, m);
+        conesLow.setColorAt(i, pineColors[i]);
+        conesHigh.setColorAt(i, pineColors[i].clone().offsetHSL(0, 0, 0.06));
+      });
+      trunks.instanceMatrix.needsUpdate = true;
+      conesLow.instanceMatrix.needsUpdate = true;
+      conesHigh.instanceMatrix.needsUpdate = true;
+      if (conesLow.instanceColor) conesLow.instanceColor.needsUpdate = true;
+      if (conesHigh.instanceColor) conesHigh.instanceColor.needsUpdate = true;
+      trunks.computeBoundingSphere();
+      conesLow.computeBoundingSphere();
+      conesHigh.computeBoundingSphere();
+      this.scene.add(trunks, conesLow, conesHigh);
+    }
+
+    // 2. Desert Saguaro Cacti (ribbed column + two side arms)
+    if (cactusMatrices.length > 0) {
+      const stemGeo = this.trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 3.1, 7));
+      stemGeo.translate(0, 1.55, 0);
+      const armLGeo = this.trackGeo(new THREE.CylinderGeometry(0.18, 0.21, 1.35, 6));
+      armLGeo.translate(-0.52, 2.15, 0);
+      const armRGeo = this.trackGeo(new THREE.CylinderGeometry(0.17, 0.2, 1.1, 6));
+      armRGeo.translate(0.48, 1.8, 0);
+
+      const stems = new THREE.InstancedMesh(stemGeo, foliageMat, cactusMatrices.length);
+      const armsL = new THREE.InstancedMesh(armLGeo, foliageMat, cactusMatrices.length);
+      const armsR = new THREE.InstancedMesh(armRGeo, foliageMat, cactusMatrices.length);
+
+      cactusMatrices.forEach((m, i) => {
+        stems.setMatrixAt(i, m);
+        armsL.setMatrixAt(i, m);
+        armsR.setMatrixAt(i, m);
+        stems.setColorAt(i, cactusColors[i]);
+        armsL.setColorAt(i, cactusColors[i]);
+        armsR.setColorAt(i, cactusColors[i]);
+      });
+      stems.instanceMatrix.needsUpdate = true;
+      armsL.instanceMatrix.needsUpdate = true;
+      armsR.instanceMatrix.needsUpdate = true;
+      if (stems.instanceColor) stems.instanceColor.needsUpdate = true;
+      if (armsL.instanceColor) armsL.instanceColor.needsUpdate = true;
+      if (armsR.instanceColor) armsR.instanceColor.needsUpdate = true;
+      stems.computeBoundingSphere();
+      armsL.computeBoundingSphere();
+      armsR.computeBoundingSphere();
+      this.scene.add(stems, armsL, armsR);
+    }
+
+    // 3. Desert Date Palms
+    if (desertPalmMatrices.length > 0) {
+      const pTrunkGeo = this.trackGeo(new THREE.CylinderGeometry(0.16, 0.26, 2.9, 6));
+      pTrunkGeo.translate(0, 1.45, 0);
+      const pCrownGeo = this.trackGeo(new THREE.DodecahedronGeometry(1.15, 0));
+      pCrownGeo.scale(1.35, 0.48, 1.35);
+      pCrownGeo.translate(0, 3.05, 0);
+
+      const pTrunks = new THREE.InstancedMesh(pTrunkGeo, trunkMat, desertPalmMatrices.length);
+      const pCrowns = new THREE.InstancedMesh(pCrownGeo, foliageMat, desertPalmMatrices.length);
+
+      desertPalmMatrices.forEach((m, i) => {
+        pTrunks.setMatrixAt(i, m);
+        pCrowns.setMatrixAt(i, m);
+        pCrowns.setColorAt(i, desertPalmColors[i]);
+      });
+      pTrunks.instanceMatrix.needsUpdate = true;
+      pCrowns.instanceMatrix.needsUpdate = true;
+      if (pCrowns.instanceColor) pCrowns.instanceColor.needsUpdate = true;
+      pTrunks.computeBoundingSphere();
+      pCrowns.computeBoundingSphere();
+      this.scene.add(pTrunks, pCrowns);
+    }
+
+    // 4. Jungle Tropical Broadleaf Trees
+    if (jungleMatrices.length > 0) {
+      const jTrunkGeo = this.trackGeo(new THREE.CylinderGeometry(0.22, 0.4, 2.25, 6));
+      jTrunkGeo.translate(0, 1.12, 0);
+      const jCanopyLowGeo = this.trackGeo(new THREE.DodecahedronGeometry(1.45, 1));
+      jCanopyLowGeo.scale(1.35, 0.72, 1.35);
+      jCanopyLowGeo.translate(0, 2.75, 0);
+      const jCanopyTopGeo = this.trackGeo(new THREE.DodecahedronGeometry(1.05, 1));
+      jCanopyTopGeo.scale(1.2, 0.78, 1.2);
+      jCanopyTopGeo.translate(0.25, 3.65, -0.15);
+
+      const jTrunks = new THREE.InstancedMesh(jTrunkGeo, trunkMat, jungleMatrices.length);
+      const jLow = new THREE.InstancedMesh(jCanopyLowGeo, foliageMat, jungleMatrices.length);
+      const jTop = new THREE.InstancedMesh(jCanopyTopGeo, foliageMat, jungleMatrices.length);
+
+      jungleMatrices.forEach((m, i) => {
+        jTrunks.setMatrixAt(i, m);
+        jLow.setMatrixAt(i, m);
+        jTop.setMatrixAt(i, m);
+        jLow.setColorAt(i, jungleColors[i]);
+        jTop.setColorAt(i, jungleColors[i].clone().offsetHSL(0.02, 0.04, 0.07));
+      });
+      jTrunks.instanceMatrix.needsUpdate = true;
+      jLow.instanceMatrix.needsUpdate = true;
+      jTop.instanceMatrix.needsUpdate = true;
+      if (jLow.instanceColor) jLow.instanceColor.needsUpdate = true;
+      if (jTop.instanceColor) jTop.instanceColor.needsUpdate = true;
+      jTrunks.computeBoundingSphere();
+      jLow.computeBoundingSphere();
+      jTop.computeBoundingSphere();
+      this.scene.add(jTrunks, jLow, jTop);
+    }
+
+    // 5. Biome-tinted instanced boulders
     const rockGeo = this.trackGeo(new THREE.DodecahedronGeometry(1.05, 0));
-    const rockMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x8a95a1, roughness: 0.9, flatShading: true }));
+    const rockMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true }));
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockMatrices.length);
-    rockMatrices.forEach((m, i) => rocks.setMatrixAt(i, m));
+    rockMatrices.forEach((m, i) => {
+      rocks.setMatrixAt(i, m);
+      rocks.setColorAt(i, rockColors[i]);
+    });
     rocks.instanceMatrix.needsUpdate = true;
+    if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
     rocks.computeBoundingSphere();
     this.scene.add(rocks);
   }
 
   private buildLandmarks() {
-    // Cozy alpine cottages at each chapter milestone (every 10 levels)
+    // Chapter milestone landmarks (every 10 levels): cottages, desert pyramids, jungle temples
     const wallGeo = this.trackGeo(new THREE.BoxGeometry(3.4, 2.3, 2.9));
     const roofGeo = this.trackGeo(new THREE.ConeGeometry(2.85, 1.85, 4));
     const wallMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf7efe0, roughness: 0.85 }));
     const doorMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x6b4125, roughness: 0.8 }));
 
-    for (let ch = 0; ch < 10; ch++) {
+    const desertBaseGeo = this.trackGeo(new THREE.BoxGeometry(4.4, 1.1, 4.4));
+    const desertMidGeo = this.trackGeo(new THREE.BoxGeometry(3.0, 1.1, 3.0));
+    const desertCapGeo = this.trackGeo(new THREE.ConeGeometry(1.9, 1.6, 4));
+    const desertStoneMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xdfba79, roughness: 0.88, flatShading: true }));
+
+    const templeStep1Geo = this.trackGeo(new THREE.BoxGeometry(4.6, 1.0, 4.6));
+    const templeStep2Geo = this.trackGeo(new THREE.BoxGeometry(3.3, 1.0, 3.3));
+    const templeTopGeo = this.trackGeo(new THREE.BoxGeometry(2.0, 1.25, 2.0));
+    const templeStoneMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x566e5d, roughness: 0.9, flatShading: true }));
+
+    for (let ch = 0; ch < CHAPTER_BIOMES.length; ch++) {
       const idx = ch * 10;
       const st = LEVEL_STATIONS[idx];
       const side = st.side === 1 ? -1 : 1;
@@ -1422,24 +1605,46 @@ export class LobbySceneController {
       const cz = st.roadZ - 2.2;
       const cy = groundHeightAt(cx, cz);
 
-      const house = new THREE.Group();
-      house.position.set(cx, cy - 0.15, cz);
-      house.rotation.y = side === 1 ? -0.45 : 0.45;
-
-      const walls = new THREE.Mesh(wallGeo, wallMat);
-      walls.position.y = 1.15;
+      const group = new THREE.Group();
+      group.position.set(cx, cy - 0.15, cz);
+      group.rotation.y = side === 1 ? -0.45 : 0.45;
       const rMat = this.trackMat(
         new THREE.MeshStandardMaterial({ color: CHAPTER_BIOMES[ch].accent, roughness: 0.72, flatShading: true })
       );
-      const roof = new THREE.Mesh(roofGeo, rMat);
-      roof.position.y = 3.1;
-      roof.rotation.y = Math.PI / 4;
-      roof.scale.set(1.05, 1, 0.9);
-      const door = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.65, 1.15, 0.12)), doorMat);
-      door.position.set(0, 0.58, 1.48);
 
-      house.add(walls, roof, door);
-      this.scene.add(house);
+      if (ch >= 20) {
+        // Jungle stepped temple
+        const s1 = new THREE.Mesh(templeStep1Geo, templeStoneMat);
+        s1.position.y = 0.5;
+        const s2 = new THREE.Mesh(templeStep2Geo, templeStoneMat);
+        s2.position.y = 1.5;
+        const top = new THREE.Mesh(templeTopGeo, rMat);
+        top.position.y = 2.6;
+        group.add(s1, s2, top);
+      } else if (ch >= 10) {
+        // Desert stepped sandstone pyramid
+        const b1 = new THREE.Mesh(desertBaseGeo, desertStoneMat);
+        b1.position.y = 0.55;
+        const b2 = new THREE.Mesh(desertMidGeo, desertStoneMat);
+        b2.position.y = 1.65;
+        const cap = new THREE.Mesh(desertCapGeo, rMat);
+        cap.position.y = 3.0;
+        cap.rotation.y = Math.PI / 4;
+        group.add(b1, b2, cap);
+      } else {
+        // Cozy alpine cottage
+        const walls = new THREE.Mesh(wallGeo, wallMat);
+        walls.position.y = 1.15;
+        const roof = new THREE.Mesh(roofGeo, rMat);
+        roof.position.y = 3.1;
+        roof.rotation.y = Math.PI / 4;
+        roof.scale.set(1.05, 1, 0.9);
+        const door = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.65, 1.15, 0.12)), doorMat);
+        door.position.set(0, 0.58, 1.48);
+        group.add(walls, roof, door);
+      }
+
+      this.scene.add(group);
     }
   }
 
@@ -1619,7 +1824,7 @@ export class LobbySceneController {
   }
 
   public focusChapter(chapterIndex: number) {
-    const idx = Math.max(0, Math.min(9, chapterIndex)) * 10;
+    const idx = Math.max(0, Math.min(CHAPTER_BIOMES.length - 1, chapterIndex)) * 10;
     this.focusLevel(idx);
   }
 
@@ -1929,17 +2134,29 @@ export class LobbySceneController {
       c.group.position.x = c.baseX + Math.sin(this.worldTime * 0.08 * c.speed + c.phase) * 5.5;
     }
 
-    // Subtle river shimmer
+    // Subtle river shimmer (biome tinted)
     for (let i = 0; i < this.waterMaterials.length; i++) {
-      this.waterMaterials[i].emissive.setHex(0x0b3a54);
-      this.waterMaterials[i].emissiveIntensity = 0.08 + Math.sin(this.worldTime * 1.5 + i) * 0.04;
+      const wm = this.waterMaterials[i];
+      wm.mat.emissive.setHex(wm.emissiveHex);
+      wm.mat.emissiveIntensity = 0.08 + Math.sin(this.worldTime * 1.5 + i) * 0.04;
     }
 
-    // Smoothly darken sky & fog only when venturing far behind Level 1 toward Level -1
+    // Smoothly transition sky & fog across Classic -> Desert -> Jungle, or darken behind Level 1 toward Level -1
+    const distForward = -this.camZ;
+    const desT = Math.max(0, Math.min(1, (distForward - 590) / 60));
+    const desSmooth = desT * desT * (3 - 2 * desT);
+    const junT = Math.max(0, Math.min(1, (distForward - 1230) / 60));
+    const junSmooth = junT * junT * (3 - 2 * junT);
+
+    blendColor(this.daySkyColor, this.desertSkyColor, desSmooth, this.scratchBaseSky);
+    blendColor(this.scratchBaseSky, this.jungleSkyColor, junSmooth, this.scratchBaseSky);
+    blendColor(this.dayFogColor, this.desertFogColor, desSmooth, this.scratchBaseFog);
+    blendColor(this.scratchBaseFog, this.jungleFogColor, junSmooth, this.scratchBaseFog);
+
     const abyssT = Math.max(0, Math.min(1, (this.camZ - 18) / 76));
     const abyssSmooth = abyssT * abyssT * (3 - 2 * abyssT);
-    blendColor(this.daySkyColor, this.abyssSkyColor, abyssSmooth, this.scratchSkyColor);
-    blendColor(this.dayFogColor, this.abyssFogColor, abyssSmooth, this.scratchFogColor);
+    blendColor(this.scratchBaseSky, this.abyssSkyColor, abyssSmooth, this.scratchSkyColor);
+    blendColor(this.scratchBaseFog, this.abyssFogColor, abyssSmooth, this.scratchFogColor);
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(this.scratchSkyColor);
     }

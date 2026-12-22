@@ -10,12 +10,13 @@ import {
   getLevelByNumber,
 } from './levels';
 import { LEVEL_STATIONS } from './lobbyLayout';
+import { getLevelSeason } from './types';
 
-test('fixed level system contains strictly 100 levels with version and deterministic hash', () => {
-  assert.equal(TOTAL_FIXED_LEVELS, 100);
-  assert.equal(LEVELS.length, 100);
-  assert.equal(LEVEL_CHAPTERS.length, 10);
-  assert.equal(LEVEL_SYSTEM_VERSION, '2.0.0');
+test('fixed level system contains strictly 300 levels with version and deterministic hash', () => {
+  assert.equal(TOTAL_FIXED_LEVELS, 300);
+  assert.equal(LEVELS.length, 300);
+  assert.equal(LEVEL_CHAPTERS.length, 30);
+  assert.equal(LEVEL_SYSTEM_VERSION, '3.0.0');
 
   const h1 = crypto
     .createHash('sha256')
@@ -31,19 +32,25 @@ test('fixed level system contains strictly 100 levels with version and determini
   assert.equal(h1.length, 16);
 });
 
-test('all 100 levels have unique IDs (1..100), unique names, and unique designs', () => {
+test('all 300 levels have unique IDs (1..300), unique names, unique designs, and accurate biomes', () => {
   const idSet = new Set<string>();
   const numberSet = new Set<number>();
   const nameSet = new Set<string>();
   const designSet = new Set<string>();
 
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 300; i++) {
     const lvl = LEVELS[i];
     assert.equal(lvl.index, i);
     assert.equal(lvl.levelNumber, i + 1);
     assert.equal(lvl.id, `level_${i + 1}`);
     assert.equal(getLevelByNumber(i + 1)?.id, lvl.id);
     assert.equal(getLevelById(lvl.id)?.levelNumber, i + 1);
+
+    if (i >= 100 && i < 200) {
+      assert.equal(getLevelSeason(i), 'desert', `Level ${i + 1} must belong to desert biome`);
+    } else if (i >= 200) {
+      assert.equal(getLevelSeason(i), 'jungle', `Level ${i + 1} must belong to jungle biome`);
+    }
 
     idSet.add(lvl.id);
     numberSet.add(lvl.levelNumber);
@@ -60,24 +67,25 @@ test('all 100 levels have unique IDs (1..100), unique names, and unique designs'
     designSet.add(fingerprint);
   }
 
-  assert.equal(idSet.size, 100);
-  assert.equal(numberSet.size, 100);
-  assert.equal(nameSet.size, 100);
-  assert.equal(designSet.size, 100);
+  assert.equal(idSet.size, 300);
+  assert.equal(numberSet.size, 300);
+  assert.equal(nameSet.size, 300);
+  assert.equal(designSet.size, 300);
 });
 
 test('fixed levels are deeply immutable so every player gets identical level data', () => {
   assert.equal(Object.isFrozen(LEVELS), true);
   assert.equal(Object.isFrozen(LEVELS[0]), true);
-  assert.equal(Object.isFrozen(LEVELS[99]), true);
+  assert.equal(Object.isFrozen(LEVELS[199]), true);
+  assert.equal(Object.isFrozen(LEVELS[299]), true);
   assert.equal(Object.isFrozen(LEVELS[0].vehicles), true);
   assert.equal(Object.isFrozen(LEVELS[0].anchors), true);
 });
 
-test('lobby road matches all 100 fixed levels in strict order 1..100', () => {
-  assert.equal(LEVEL_STATIONS.length, 100);
+test('lobby road matches all 300 fixed levels in strict order 1..300', () => {
+  assert.equal(LEVEL_STATIONS.length, 300);
   const seenIds = new Set<string>();
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 300; i++) {
     const st = LEVEL_STATIONS[i];
     const lvl = LEVELS[i];
     assert.equal(st.levelNumber, lvl.levelNumber);
@@ -85,5 +93,5 @@ test('lobby road matches all 100 fixed levels in strict order 1..100', () => {
     assert.equal(seenIds.has(st.levelId), false);
     seenIds.add(st.levelId);
   }
-  assert.equal(seenIds.size, 100);
+  assert.equal(seenIds.size, 300);
 });

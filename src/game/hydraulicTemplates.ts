@@ -66,6 +66,8 @@ export function buildHydraulicLiftBridge(params: {
   liftDuration: number;
   heavy: boolean;
   startTime?: number;
+  leftRockY?: number;
+  rightRockY?: number;
 }): HydraulicBuildResult {
   const {
     halfSpan,
@@ -75,6 +77,8 @@ export function buildHydraulicLiftBridge(params: {
     liftDuration,
     heavy,
     startTime = 0.15,
+    leftRockY = 2.5,
+    rightRockY = 2.5,
   } = params;
   const nextId = makeIdFactory();
   const nodes: NodeData[] = [];
@@ -98,9 +102,9 @@ export function buildHydraulicLiftBridge(params: {
   };
 
   const aLeft = pushAnchor({ id: 'a_left', x: -halfSpan, y: 0, fixed: true, anchorKind: 'road' });
-  const aLeftLow = pushAnchor({ id: 'a_left_low', x: -halfSpan, y: 2.5, fixed: true, anchorKind: 'rock' });
+  const aLeftLow = pushAnchor({ id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' });
   const aRight = pushAnchor({ id: 'a_right', x: halfSpan, y: 0, fixed: true, anchorKind: 'road' });
-  const aRightLow = pushAnchor({ id: 'a_right_low', x: halfSpan, y: 2.5, fixed: true, anchorKind: 'rock' });
+  const aRightLow = pushAnchor({ id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' });
 
   // Fixed approach piers directly underneath left & right ends of the lift span
   const aPierL = pushAnchor({ id: 'a_lift_pier_l', x: -liftHalfW, y: pierY, fixed: true, anchorKind: 'rock' });
@@ -299,6 +303,7 @@ export function buildBasculeBridge(params: {
   duration: number;
   heavy: boolean;
   side?: 'left' | 'right';
+  oppRockY?: number;
 }): HydraulicBuildResult {
   const {
     halfSpan,
@@ -308,6 +313,7 @@ export function buildBasculeBridge(params: {
     duration,
     heavy,
     side = 'left',
+    oppRockY = 2.5,
   } = params;
   const dir = side === 'left' ? 1 : -1;
   const nextId = makeIdFactory();
@@ -351,7 +357,7 @@ export function buildBasculeBridge(params: {
     anchorKind: 'rock',
   });
   const aOpp = pushAnchor({ id: 'a_opp_road', x: oppX, y: 0, fixed: true, anchorKind: 'road' });
-  const aOppLow = pushAnchor({ id: 'a_opp_low', x: oppX, y: 2.5, fixed: true, anchorKind: 'rock' });
+  const aOppLow = pushAnchor({ id: 'a_opp_low', x: oppX, y: oppRockY, fixed: true, anchorKind: 'rock' });
   const aLandPier = pushAnchor({ id: 'a_land_pier', x: landingX, y: pierY, fixed: true, anchorKind: 'rock' });
   pierPositions.push({ x: landingX, y: pierY, halfWidth: 0.65 });
 

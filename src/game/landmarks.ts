@@ -430,7 +430,14 @@ function drawSingleLandmark(
       grad.addColorStop(1, 'rgba(186, 230, 253, 0.92)');
 
       // Sculpted low-poly rock cliff shoulders rising behind the cascade
-      ctx.fillStyle = season === 'winter' ? '#475569' : '#5e5850';
+      ctx.fillStyle =
+        season === 'winter'
+          ? '#475569'
+          : season === 'desert'
+            ? '#9a4f2d'
+            : season === 'jungle'
+              ? '#2e4738'
+              : '#5e5850';
       ctx.beginPath();
       ctx.moveTo(-4.4, fallBot);
       ctx.lineTo(-3.4, fallTop + 1.2);
@@ -453,9 +460,9 @@ function drawSingleLandmark(
       ctx.closePath();
       ctx.fill();
 
-      // Optional winter snow cap on cliff shoulders
-      if (season === 'winter') {
-        ctx.fillStyle = '#f8fafc';
+      // Optional winter snow cap or jungle moss cap on cliff shoulders
+      if (season === 'winter' || season === 'jungle') {
+        ctx.fillStyle = season === 'winter' ? '#f8fafc' : '#10b981';
         ctx.beginPath();
         ctx.moveTo(-2.1, fallTop - 0.15);
         ctx.lineTo(-1.3, fallTop + 0.12);
@@ -546,8 +553,10 @@ function drawSingleLandmark(
     case 'watchtower':
     case 'ruin': {
       // Weathered stone watchtower or ancient arched ruin
-      ctx.fillStyle = '#a8a29e';
-      ctx.strokeStyle = '#57534e';
+      ctx.fillStyle =
+        season === 'desert' ? '#d4a373' : season === 'jungle' ? '#6b7c70' : '#a8a29e';
+      ctx.strokeStyle =
+        season === 'desert' ? '#92400e' : season === 'jungle' ? '#2d3f35' : '#57534e';
       ctx.lineWidth = 0.05;
       ctx.beginPath();
       ctx.moveTo(-0.68, 0);
@@ -565,8 +574,17 @@ function drawSingleLandmark(
       ctx.beginPath();
       ctx.roundRect(-0.26, -0.92, 0.52, 0.92, [0.26, 0.26, 0, 0]);
       ctx.fill();
-      // Ivy / moss patch
-      ctx.fillStyle = season === 'autumn' ? '#ea580c' : season === 'winter' ? '#f8fafc' : '#16a34a';
+      // Ivy / moss / desert scrub patch
+      ctx.fillStyle =
+        season === 'autumn'
+          ? '#ea580c'
+          : season === 'winter'
+            ? '#f8fafc'
+            : season === 'desert'
+              ? '#ca8a04'
+              : season === 'jungle'
+                ? '#059669'
+                : '#16a34a';
       ctx.beginPath();
       ctx.arc(-0.4, -1.6, 0.26, 0, Math.PI * 2);
       ctx.arc(-0.2, -1.9, 0.22, 0, Math.PI * 2);
@@ -915,7 +933,14 @@ function drawSingleLandmark(
 
     case 'rockArch': {
       // Majestic distant sandstone natural arch framing the canyon
-      ctx.fillStyle = season === 'winter' ? '#64748b' : '#b45309';
+      ctx.fillStyle =
+        season === 'winter'
+          ? '#64748b'
+          : season === 'desert'
+            ? '#c2410c'
+            : season === 'jungle'
+              ? '#2e5945'
+              : '#b45309';
       ctx.globalAlpha = 0.36;
       ctx.beginPath();
       ctx.arc(0, 4.2, 6.2, Math.PI, 0);
@@ -928,10 +953,10 @@ function drawSingleLandmark(
 
     case 'dam': {
       // Concrete arch dam wall spanning background canyon
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = season === 'desert' ? '#a88468' : '#94a3b8';
       ctx.globalAlpha = 0.55;
       ctx.fillRect(-10, -2.5, 20, 7.5);
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.5)';
+      ctx.fillStyle = season === 'jungle' ? 'rgba(110, 231, 183, 0.45)' : 'rgba(224, 242, 254, 0.5)';
       ctx.fillRect(-1.2, -2.1, 2.4, 7.1);
       break;
     }
@@ -959,6 +984,312 @@ function drawSingleLandmark(
       ctx.lineTo(0.42, -1.96);
       ctx.closePath();
       ctx.fill();
+      break;
+    }
+
+    case 'pyramid': {
+      // Monumental stepped sandstone pyramid with golden apex capstone
+      ctx.fillStyle = '#e6b873';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-1.85, 0);
+      ctx.lineTo(0, -2.85);
+      ctx.lineTo(1.85, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Shaded right facet
+      ctx.fillStyle = '#b47436';
+      ctx.beginPath();
+      ctx.moveTo(0, -2.85);
+      ctx.lineTo(1.85, 0);
+      ctx.lineTo(0.28, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Golden capstone
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(-0.24, -2.48);
+      ctx.lineTo(0, -2.85);
+      ctx.lineTo(0.24, -2.48);
+      ctx.closePath();
+      ctx.fill();
+      // Entrance portal
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(-0.22, -0.56, 0.44, 0.56);
+      break;
+    }
+
+    case 'cactus': {
+      // Sculpted desert Saguaro cactus with ribbed stems & blossom
+      ctx.fillStyle = '#2e7d32';
+      ctx.strokeStyle = '#1b5e20';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.roundRect(-0.24, -2.45, 0.48, 2.45, [0.24, 0.24, 0, 0]);
+      ctx.fill();
+      ctx.stroke();
+      // Left arm
+      ctx.beginPath();
+      ctx.roundRect(-0.88, -1.78, 0.34, 0.72, [0.17, 0.17, 0.1, 0.1]);
+      ctx.roundRect(-0.88, -1.28, 0.68, 0.3, 0.12);
+      ctx.fill();
+      ctx.stroke();
+      // Right arm
+      ctx.beginPath();
+      ctx.roundRect(0.54, -2.05, 0.34, 0.86, [0.17, 0.17, 0.1, 0.1]);
+      ctx.roundRect(0.2, -1.42, 0.68, 0.3, 0.12);
+      ctx.fill();
+      ctx.stroke();
+      // Blossom crown
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.arc(0, -2.54, 0.13, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'oasis': {
+      // Turquoise desert oasis pool & leaning date palm
+      ctx.fillStyle = '#2dd4bf';
+      ctx.strokeStyle = '#0d9488';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.ellipse(0.15, -0.04, 1.35, 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Curved date palm trunk
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 0.2;
+      ctx.beginPath();
+      ctx.moveTo(-0.7, 0);
+      ctx.quadraticCurveTo(-0.95, -1.25, -0.42, -2.45);
+      ctx.stroke();
+      // Swaying palm fronds
+      const pSway = Math.sin(time * 1.4) * 0.07;
+      ctx.fillStyle = '#16a34a';
+      for (const ang of [-2.6, -2.0, -1.3, -0.5, 0.2]) {
+        ctx.save();
+        ctx.translate(-0.42, -2.45);
+        ctx.rotate(ang + pSway);
+        ctx.beginPath();
+        ctx.ellipse(0.62, 0, 0.68, 0.16, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      break;
+    }
+
+    case 'mesa': {
+      // Stratified red-ochre desert mesa butte
+      ctx.fillStyle = '#c2410c';
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-1.75, 0);
+      ctx.lineTo(-1.25, -1.15);
+      ctx.lineTo(-0.85, -1.25);
+      ctx.lineTo(-0.68, -2.35);
+      ctx.lineTo(0.68, -2.35);
+      ctx.lineTo(0.95, -1.25);
+      ctx.lineTo(1.35, -1.1);
+      ctx.lineTo(1.75, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fdba74';
+      ctx.fillRect(-0.78, -1.65, 1.56, 0.22);
+      ctx.fillStyle = '#ea580c';
+      ctx.fillRect(-1.12, -0.82, 2.24, 0.24);
+      break;
+    }
+
+    case 'solarTower': {
+      // Desert solar thermal receiver tower with glowing amber core & heliostat mirrors
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-0.36, 0);
+      ctx.lineTo(-0.22, -2.6);
+      ctx.lineTo(0.22, -2.6);
+      ctx.lineTo(0.36, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      const pulse = 0.72 + Math.sin(time * 3.2) * 0.2;
+      ctx.fillStyle = `rgba(251, 191, 36, ${pulse})`;
+      ctx.beginPath();
+      ctx.arc(0, -2.8, 0.38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-0.2, -2.95, 0.4, 0.35);
+      // Angled heliostat mirrors
+      ctx.fillStyle = '#38bdf8';
+      for (const mx of [-1.25, -0.85, 0.85, 1.25]) {
+        ctx.save();
+        ctx.translate(mx, -0.18);
+        ctx.rotate(mx < 0 ? -0.32 : 0.32);
+        ctx.fillRect(-0.2, -0.06, 0.4, 0.1);
+        ctx.restore();
+      }
+      break;
+    }
+
+    case 'temple': {
+      // Moss-draped stepped jungle Maya/Aztec ziggurat temple
+      ctx.fillStyle = '#64746b';
+      ctx.strokeStyle = '#2d3f35';
+      ctx.lineWidth = 0.05;
+      const tiers = [
+        { w: 2.6, y: -0.65, h: 0.65 },
+        { w: 1.95, y: -1.3, h: 0.65 },
+        { w: 1.35, y: -1.95, h: 0.65 },
+        { w: 0.88, y: -2.6, h: 0.65 },
+      ];
+      tiers.forEach((t) => {
+        ctx.fillStyle = '#64746b';
+        ctx.fillRect(-t.w * 0.5, t.y, t.w, t.h);
+        ctx.strokeRect(-t.w * 0.5, t.y, t.w, t.h);
+        // Moss rim
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(-t.w * 0.5, t.y, t.w, 0.12);
+      });
+      // Sanctuary doorway & hanging vines
+      ctx.fillStyle = '#1c1917';
+      ctx.fillRect(-0.22, -2.42, 0.44, 0.47);
+      ctx.strokeStyle = '#15803d';
+      ctx.lineWidth = 0.06;
+      for (const vx of [-0.75, 0.55]) {
+        ctx.beginPath();
+        ctx.moveTo(vx, -1.9);
+        ctx.quadraticCurveTo(vx + Math.sin(time * 1.8 + vx) * 0.1, -1.2, vx + 0.04, -0.45);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'totem': {
+      // Carved colorful jungle wooden totem pole
+      ctx.fillStyle = '#78350f';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 0.05;
+      ctx.fillRect(-0.32, -2.85, 0.64, 2.85);
+      ctx.strokeRect(-0.32, -2.85, 0.64, 2.85);
+      // Carved mask bands
+      const maskCols = ['#ef4444', '#facc15', '#10b981'];
+      maskCols.forEach((col, mi) => {
+        const my = -0.65 - mi * 0.85;
+        ctx.fillStyle = col;
+        ctx.fillRect(-0.34, my - 0.3, 0.68, 0.38);
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath();
+        ctx.arc(-0.14, my - 0.12, 0.07, 0, Math.PI * 2);
+        ctx.arc(0.14, my - 0.12, 0.07, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // Wing/crest arms
+      ctx.fillStyle = '#0d9488';
+      ctx.beginPath();
+      ctx.moveTo(-0.32, -2.55);
+      ctx.lineTo(-0.95, -2.82);
+      ctx.lineTo(-0.32, -2.25);
+      ctx.moveTo(0.32, -2.55);
+      ctx.lineTo(0.95, -2.82);
+      ctx.lineTo(0.32, -2.25);
+      ctx.fill();
+      break;
+    }
+
+    case 'stiltHut': {
+      // Rainforest wooden stilt hut with palm-thatch roof & lantern
+      ctx.strokeStyle = '#5c3a21';
+      ctx.lineWidth = 0.1;
+      ctx.beginPath();
+      ctx.moveTo(-0.75, 0);
+      ctx.lineTo(-0.75, -0.8);
+      ctx.moveTo(0.75, 0);
+      ctx.lineTo(0.75, -0.8);
+      ctx.stroke();
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(-0.95, -1.75, 1.9, 0.95);
+      // Thatch gable roof
+      ctx.fillStyle = '#a16207';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-1.25, -1.7);
+      ctx.lineTo(0, -2.7);
+      ctx.lineTo(1.25, -1.7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Warm expedition lantern window
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(-0.28, -1.45, 0.56, 0.44);
+      break;
+    }
+
+    case 'palmGrove': {
+      // Lush cluster of jungle palms & giant fern fronds
+      const swayP = Math.sin(time * 1.3) * 0.06;
+      const trunks = [
+        { bx: -0.5, tx: -0.85, ty: -2.5 },
+        { bx: 0.4, tx: 0.72, ty: -2.25 },
+      ];
+      trunks.forEach((tr) => {
+        ctx.strokeStyle = '#6b4226';
+        ctx.lineWidth = 0.18;
+        ctx.beginPath();
+        ctx.moveTo(tr.bx, 0);
+        ctx.quadraticCurveTo((tr.bx + tr.tx) * 0.5, tr.ty * 0.55, tr.tx, tr.ty);
+        ctx.stroke();
+        ctx.fillStyle = '#059669';
+        for (const a of [-2.5, -1.7, -0.9, -0.2, 0.4]) {
+          ctx.save();
+          ctx.translate(tr.tx, tr.ty);
+          ctx.rotate(a + swayP);
+          ctx.beginPath();
+          ctx.ellipse(0.55, 0, 0.62, 0.15, 0.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      });
+      // Base ferns
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.arc(0, -0.1, 0.55, Math.PI, 0);
+      ctx.fill();
+      break;
+    }
+
+    case 'vineArch': {
+      // Living jungle archway draped in swinging vines & orchids
+      ctx.strokeStyle = '#3f6212';
+      ctx.lineWidth = 0.16;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.55, Math.PI, 0);
+      ctx.stroke();
+      ctx.strokeStyle = '#16a34a';
+      ctx.lineWidth = 0.055;
+      for (let i = -2; i <= 2; i++) {
+        const vx = i * 0.48;
+        const vyTop = -Math.sqrt(Math.max(0.2, 1.55 * 1.55 - vx * vx));
+        const swayV = Math.sin(time * 1.6 + i) * 0.09;
+        ctx.beginPath();
+        ctx.moveTo(vx, vyTop);
+        ctx.quadraticCurveTo(vx + swayV, vyTop + 0.45, vx + swayV * 1.4, vyTop + 0.92);
+        ctx.stroke();
+      }
+      const orchidCols = ['#f472b6', '#fbbf24', '#c084fc'];
+      for (let i = 0; i <= 8; i++) {
+        const a = Math.PI + (i / 8) * Math.PI;
+        ctx.fillStyle = orchidCols[i % orchidCols.length];
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 1.55, Math.sin(a) * 1.55, 0.13, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
   }

@@ -162,7 +162,7 @@ test('all 10 dedicated hydraulic levels exist, resolve by id/index/number, pass 
     assert.equal(lvl.index, HYDRAULIC_LEVEL_BASE_INDEX + i);
     assert.equal(getLevelByIndex(lvl.index).id, lvl.id);
     assert.equal(getLevelById(lvl.id)?.id, lvl.id);
-    assert.equal(getLevelByNumber(101 + i)?.id, lvl.id);
+    assert.equal(getLevelByNumber(HYDRAULIC_LEVEL_BASE_INDEX + 1 + i)?.id, lvl.id);
     assert.ok(lvl.hydraulics && lvl.hydraulics.length > 0, `${lvl.name} must include hydraulics`);
 
     const cost = calculateBridgeCost(lvl.solution);

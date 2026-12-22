@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { LEVELS } from './levels';
 import { createSimulation, stepSimulation } from './physics';
 
-test('every level 1-100 has unique landmarks, sky mood, mountain seed, and special badge', () => {
-  assert.equal(LEVELS.length, 100);
+test('every level 1-300 has unique landmarks, sky mood, mountain seed, and special badge', () => {
+  assert.equal(LEVELS.length, 300);
   for (let i = 0; i < LEVELS.length; i++) {
     const lvl = LEVELS[i];
     assert.ok(lvl.specialBadge, `L${i + 1} missing specialBadge`);
@@ -73,10 +73,10 @@ test('mounting points vary on every consecutive level with high global uniquenes
     }
     seen.add(s);
   }
-  assert.ok(seen.size >= 90, `Expected >=90 distinct anchor layouts, got ${seen.size}`);
+  assert.ok(seen.size >= 270, `Expected >=270 distinct anchor layouts, got ${seen.size}`);
 });
 
-test('difficulty scales drastically from early levels to late levels and finale', () => {
+test('difficulty scales drastically from early levels to late levels and biome finales', () => {
   const spanOf = (l: typeof LEVELS[number]) => {
     const roadAnchors = l.anchors.filter((a) => a.anchorKind === 'road').map((a) => a.x);
     return Math.max(...roadAnchors) - Math.min(...roadAnchors);
@@ -90,6 +90,10 @@ test('difficulty scales drastically from early levels to late levels and finale'
   assert.ok(avg(late.map(massOf)) >= avg(early.map(massOf)) * 3.5, 'Late convoy mass must be drastically heavier');
   assert.equal(spanOf(LEVELS[99]), 28, 'Level 100 Grand Finale must span 28m');
   assert.equal(LEVELS[99].vehicles.length, 4, 'Level 100 Grand Finale must have 4 vehicles');
+  assert.equal(spanOf(LEVELS[199]), 28, 'Level 200 Desert Finale must span 28m');
+  assert.equal(LEVELS[199].vehicles.length, 4, 'Level 200 Desert Finale must have 4 vehicles');
+  assert.equal(spanOf(LEVELS[299]), 28, 'Level 300 Jungle Finale must span 28m');
+  assert.equal(LEVELS[299].vehicles.length, 4, 'Level 300 Jungle Finale must have 4 vehicles');
 });
 
 test('loadSavedData clears legacy v1 progress so all players start fresh on v2', async () => {
@@ -127,9 +131,9 @@ test('loadSavedData clears legacy v1 progress so all players start fresh on v2',
   }
 });
 
-test('Levels 7-100 vary cliff silhouettes, sky moods, and starter structures on every step', () => {
+test('Levels 7-300 vary cliff silhouettes, sky moods, and starter structures on every step', () => {
   const withStarters = LEVELS.slice(6).filter((l) => (l.starterBlueprint?.members.length ?? 0) > 0);
-  assert.ok(withStarters.length >= 70, `Expected >=70 levels 7-100 with unique starter fragments, got ${withStarters.length}`);
+  assert.ok(withStarters.length >= 210, `Expected >=210 levels 7-300 with unique starter fragments, got ${withStarters.length}`);
 
   const cliffSig = (l: typeof LEVELS[number]) => {
     const left = l.cliffs.find((c) => c.kind === 'left');
@@ -149,10 +153,10 @@ test('Levels 7-100 vary cliff silhouettes, sky moods, and starter structures on 
   }
 });
 
-test('secret Level -1 station sits far behind Level 1 and stays separate from 1-100 list', async () => {
+test('secret Level -1 station sits far behind Level 1 and stays separate from 1-300 list', async () => {
   const { SECRET_STATION, LEVEL_STATIONS, isLevelUnlocked } = await import('./lobbyLayout');
   const { SECRET_LEVEL, SECRET_LEVEL_INDEX } = await import('./levels');
-  assert.equal(LEVEL_STATIONS.length, 100);
+  assert.equal(LEVEL_STATIONS.length, 300);
   assert.equal(SECRET_STATION.index, SECRET_LEVEL_INDEX);
   assert.ok(SECRET_STATION.roadZ >= 80, `Expected secret station far behind L1, got z=${SECRET_STATION.roadZ}`);
   assert.equal(isLevelUnlocked(-1, {}), true, 'Secret Level -1 must be playable once discovered');

@@ -4,8 +4,8 @@ import { LEVELS, SECRET_LEVEL } from './levels';
 import { createSimulation, stepSimulation } from './physics';
 import { calculateBridgeCost } from './rules';
 
-test('all 100 level reference solutions pass simulation under budget with zero breaks', () => {
-  assert.equal(LEVELS.length, 100, `Expected 100 levels, got ${LEVELS.length}`);
+test('all 300 level reference solutions pass simulation under budget with zero breaks', () => {
+  assert.equal(LEVELS.length, 300, `Expected 300 levels, got ${LEVELS.length}`);
   const failures: string[] = [];
 
   for (const level of LEVELS) {

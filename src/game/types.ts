@@ -94,7 +94,7 @@ export interface TreeProp {
   variant: 0 | 1 | 2;
 }
 
-export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
+export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter' | 'desert' | 'jungle';
 
 export interface SeasonInfo {
   id: SeasonType;
@@ -138,13 +138,31 @@ export const SEASONS: Record<SeasonType, SeasonInfo> = {
     accentColor: '#2563eb',
     badgeBg: 'rgba(37, 99, 235, 0.12)',
   },
+  desert: {
+    id: 'desert',
+    name: 'Wüste',
+    subtitle: 'Rote Canyons, Dünen & Oasentäler',
+    levelRange: 'Level 101–200',
+    accentColor: '#c2410c',
+    badgeBg: 'rgba(194, 65, 12, 0.14)',
+  },
+  jungle: {
+    id: 'jungle',
+    name: 'Dschungel',
+    subtitle: 'Regenwald, Tempelschluchten & Monsunfluten',
+    levelRange: 'Level 201–300',
+    accentColor: '#059669',
+    badgeBg: 'rgba(5, 150, 105, 0.14)',
+  },
 };
 
 export function getLevelSeason(levelIndex: number): SeasonType {
   if (levelIndex < 25) return 'spring';
   if (levelIndex < 50) return 'summer';
   if (levelIndex < 75) return 'autumn';
-  return 'winter';
+  if (levelIndex < 100) return 'winter';
+  if (levelIndex < 200) return 'desert';
+  return 'jungle';
 }
 
 export type LandmarkKind =
@@ -173,7 +191,17 @@ export type LandmarkKind =
   | 'iceberg'
   | 'signalTower'
   | 'windsock'
-  | 'scarecrow';
+  | 'scarecrow'
+  | 'pyramid'
+  | 'cactus'
+  | 'oasis'
+  | 'mesa'
+  | 'solarTower'
+  | 'temple'
+  | 'totem'
+  | 'stiltHut'
+  | 'palmGrove'
+  | 'vineArch';
 
 export interface LevelLandmark {
   kind: LandmarkKind;

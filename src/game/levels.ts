@@ -25,8 +25,8 @@ export {
 };
 export type { SeasonType };
 
-export const LEVEL_SYSTEM_VERSION = '2.0.0';
-export const TOTAL_FIXED_LEVELS = 100;
+export const LEVEL_SYSTEM_VERSION = '3.0.0';
+export const TOTAL_FIXED_LEVELS = 300;
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -48,8 +48,11 @@ export function getLevelByIndex(index: number): LevelDef {
 
 export function getLevelByNumber(levelNumber: number): LevelDef | undefined {
   if (levelNumber === -1) return SECRET_LEVEL;
-  if (levelNumber >= 101 && levelNumber <= 100 + HYDRAULIC_LEVEL_COUNT) {
-    return HYDRAULIC_LEVELS[levelNumber - 101];
+  if (
+    levelNumber >= HYDRAULIC_LEVEL_BASE_INDEX + 1 &&
+    levelNumber <= HYDRAULIC_LEVEL_BASE_INDEX + HYDRAULIC_LEVEL_COUNT
+  ) {
+    return HYDRAULIC_LEVELS[levelNumber - HYDRAULIC_LEVEL_BASE_INDEX - 1];
   }
   if (!Number.isInteger(levelNumber) || levelNumber < 1 || levelNumber > LEVELS.length) return undefined;
   return LEVELS[levelNumber - 1];

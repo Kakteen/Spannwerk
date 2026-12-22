@@ -23,7 +23,7 @@ import {
   VehicleSpec,
 } from './types';
 
-export const HYDRAULIC_LEVEL_BASE_INDEX = 100;
+export const HYDRAULIC_LEVEL_BASE_INDEX = 300;
 export const HYDRAULIC_LEVEL_COUNT = 10;
 
 export function isHydraulicLevelIndex(index: number): boolean {
@@ -491,7 +491,7 @@ const h1Res = buildHydraulicLiftBridge({
 const hyd1: LevelDef = {
   id: 'hyd_1',
   index: HYDRAULIC_LEVEL_BASE_INDEX,
-  levelNumber: 101,
+  levelNumber: HYDRAULIC_LEVEL_BASE_INDEX + 1,
   season: 'spring',
   name: 'Der erste Hub',
   subtitle: '12 m · Hydraulikplattform · Pkw',
@@ -543,7 +543,7 @@ const h2Res = buildBasculeBridge({
 const hyd2: LevelDef = {
   id: 'hyd_2',
   index: HYDRAULIC_LEVEL_BASE_INDEX + 1,
-  levelNumber: 102,
+  levelNumber: HYDRAULIC_LEVEL_BASE_INDEX + 2,
   season: 'spring',
   name: 'Die Klappbrücke',
   subtitle: '14 m · Hydraulische Klappbrücke · Pkw',
@@ -685,7 +685,7 @@ function buildElevatorLevel(): LevelDef {
   return {
     id: 'hyd_4',
     index: HYDRAULIC_LEVEL_BASE_INDEX + 3,
-    levelNumber: 104,
+    levelNumber: HYDRAULIC_LEVEL_BASE_INDEX + 4,
     season: 'summer',
     name: 'Der große Höhenunterschied',
     subtitle: 'Hebebühne · +2,4 m Hub · Pkw',
@@ -782,7 +782,7 @@ const h5Res = buildDoubleLiftBridge({
 const hyd5: LevelDef = {
   id: 'hyd_5',
   index: HYDRAULIC_LEVEL_BASE_INDEX + 4,
-  levelNumber: 105,
+  levelNumber: HYDRAULIC_LEVEL_BASE_INDEX + 5,
   season: 'autumn',
   name: 'Die doppelte Hydraulik',
   subtitle: '16 m · Zwillings-Klappbrücke · 2 Fahrzeuge',
@@ -862,7 +862,7 @@ const h6Solution: BlueprintData = {
 const hyd6: LevelDef = {
   id: 'hyd_6',
   index: HYDRAULIC_LEVEL_BASE_INDEX + 5,
-  levelNumber: 106,
+  levelNumber: HYDRAULIC_LEVEL_BASE_INDEX + 6,
   season: 'autumn',
   name: 'Die schwere Last',
   subtitle: '14 m · Schwer-Lkw & Hydraulische Stütze',
@@ -954,7 +954,7 @@ const h8Res = buildSwingBridge({
 const hyd8: LevelDef = {
   id: 'hyd_8',
   index: HYDRAULIC_LEVEL_BASE_INDEX + 7,
-  levelNumber: 108,
+  levelNumber: HYDRAULIC_LEVEL_BASE_INDEX + 8,
   season: 'winter',
   name: 'Die Wasserbrücke',
   subtitle: '16 m · Hochwasserbecken & Drehbrücke',
@@ -1122,7 +1122,7 @@ function buildMultiTierLevel(): LevelDef {
   return {
     id: 'hyd_9',
     index: HYDRAULIC_LEVEL_BASE_INDEX + 8,
-    levelNumber: 109,
+    levelNumber: HYDRAULIC_LEVEL_BASE_INDEX + 9,
     season: 'winter',
     name: 'Die mehrstöckige Strecke',
     subtitle: '3 Ebenen · +2,8 m Gesamthub · 2 Rampen',
@@ -1252,7 +1252,7 @@ const h10Solution: BlueprintData = {
 const hyd10: LevelDef = {
   id: 'hyd_10',
   index: HYDRAULIC_LEVEL_BASE_INDEX + 9,
-  levelNumber: 110,
+  levelNumber: HYDRAULIC_LEVEL_BASE_INDEX + 10,
   season: 'winter',
   name: 'Die große Herausforderung',
   subtitle: '16 m · Konvoi, Flut & 3 Hydraulikzylinder',

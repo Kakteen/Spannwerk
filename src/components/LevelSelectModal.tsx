@@ -93,9 +93,46 @@ export function LevelSelectModal({
           </button>
         </div>
 
-        {/* Chapter segmented selector (10 chapters x 10 levels) */}
-        <div className="flex items-center gap-1.5 mt-4 shrink-0 overflow-x-auto pb-1">
-          {LEVEL_CHAPTERS.map((ch) => {
+        {/* Biome Region + Chapter segmented selector (3 regions x 10 chapters x 10 levels) */}
+        <div className="flex items-center gap-1.5 mt-4 shrink-0 overflow-x-auto">
+          {[
+            { region: 0, label: 'Klassik · 1–100', startChapter: 0 },
+            { region: 1, label: 'Wüste · 101–200', startChapter: 10 },
+            { region: 2, label: 'Dschungel · 201–300', startChapter: 20 },
+          ].map((r) => {
+            const activeRegion = Math.floor(chapterIdx / 10);
+            const isReg = activeRegion === r.region;
+            let regDone = 0;
+            for (let i = r.region * 100; i < r.region * 100 + 100; i++) {
+              if (progress[LEVELS[i].id]?.completed) regDone++;
+            }
+            return (
+              <button
+                key={r.region}
+                type="button"
+                onClick={() => setChapterIdx(r.startChapter)}
+                className={`hud-btn cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                  isReg
+                    ? 'bg-[#e0533c] text-white border-[#e0533c]'
+                    : 'bg-white/75 text-[#334d63] border-[#1e3a52]/14 hover:bg-white'
+                }`}
+              >
+                <span>{r.label}</span>
+                {regDone > 0 && (
+                  <span className={`ml-1.5 tabular-nums ${isReg ? 'text-white/85' : 'text-[#1f6f52]'}`}>
+                    {regDone}/100
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1.5 mt-2 shrink-0 overflow-x-auto pb-1">
+          {LEVEL_CHAPTERS.slice(
+            Math.floor(chapterIdx / 10) * 10,
+            Math.floor(chapterIdx / 10) * 10 + 10
+          ).map((ch) => {
             const active = ch.index === chapterIdx;
             let chDone = 0;
             for (let i = ch.startIndex; i <= ch.endIndex; i++) {

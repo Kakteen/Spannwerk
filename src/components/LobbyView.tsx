@@ -28,7 +28,7 @@ import {
 } from '../game/lobbyLayout';
 import { LobbySceneController } from '../game/lobbyScene';
 import { formatCurrency } from '../game/rules';
-import { LevelProgress } from '../game/types';
+import { LevelProgress, SEASONS, getLevelSeason } from '../game/types';
 
 interface LobbyViewProps {
   isTitleMode: boolean;
@@ -183,7 +183,9 @@ export function LobbyView({
   const selectedUnlocked =
     selectedIndex != null ? isLevelUnlocked(selectedIndex, progress) : false;
   const selectedProgress = selectedLevel ? progress[selectedLevel.id] : undefined;
-  const activeChapter = Math.min(9, Math.max(0, Math.floor((approxLevel - 1) / 10)));
+  const activeChapter = Math.min(LEVEL_CHAPTERS.length - 1, Math.max(0, Math.floor((approxLevel - 1) / 10)));
+  const activeRegion = Math.floor(activeChapter / 10); // 0: Klassik, 1: Wüste, 2: Dschungel
+  const activeSeason = SEASONS[getLevelSeason(approxLevel - 1)];
 
   return (
     <div className="relative w-full h-full overflow-hidden select-none">
@@ -245,7 +247,7 @@ export function LobbyView({
             className="text-sm font-medium text-white tracking-normal text-center"
             style={{ textShadow: '0 1px 4px rgba(12, 32, 50, 0.72)' }}
           >
-            100 Level entlang der Level-Straße
+            300 Level entlang der Level-Straße
           </p>
         </div>
       )}
@@ -267,8 +269,17 @@ export function LobbyView({
               </div>
               <div className="h-7 w-px bg-[#1e3a52]/12 hidden sm:block" aria-hidden="true" />
               <div className="hidden sm:block text-xs text-[#496278] leading-tight">
-                <div className="font-semibold text-[#142d42] whitespace-nowrap">
-                  {LEVEL_CHAPTERS[activeChapter]?.name}
+                <div className="font-semibold text-[#142d42] whitespace-nowrap flex items-center gap-1.5">
+                  <span>{LEVEL_CHAPTERS[activeChapter]?.name}</span>
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                    style={{
+                      color: activeSeason.accentColor,
+                      backgroundColor: activeSeason.badgeBg,
+                    }}
+                  >
+                    {activeSeason.name}
+                  </span>
                 </div>
                 <div className="tabular-nums mt-0.5">Level {approxLevel}</div>
               </div>
@@ -616,9 +627,33 @@ export function LobbyView({
                   </button>
                 </div>
 
-                {/* 10 Chapter Jump Tabs */}
-                <div className="flex items-center gap-1 mt-2 overflow-x-auto pb-0.5">
-                  {LEVEL_CHAPTERS.map((ch, idx) => {
+                {/* Biome Region Switcher + 10 Chapter Jump Tabs for Active Region */}
+                <div className="flex items-center gap-1 mt-2">
+                  {[
+                    { region: 0, label: 'Klassik · 1–100', startChapter: 0 },
+                    { region: 1, label: 'Wüste · 101–200', startChapter: 10 },
+                    { region: 2, label: 'Dschungel · 201–300', startChapter: 20 },
+                  ].map((r) => {
+                    const isReg = activeRegion === r.region;
+                    return (
+                      <button
+                        key={r.region}
+                        type="button"
+                        onClick={() => handleJumpChapter(r.startChapter)}
+                        className={`hud-btn cursor-pointer px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                          isReg
+                            ? 'bg-[#e0533c] text-white'
+                            : 'bg-[#1e3a52]/7 text-[#334d63] hover:bg-[#1e3a52]/14'
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-1 mt-1.5 overflow-x-auto pb-0.5">
+                  {LEVEL_CHAPTERS.slice(activeRegion * 10, activeRegion * 10 + 10).map((ch) => {
+                    const idx = ch.index;
                     const active = idx === activeChapter;
                     const startNum = idx * 10 + 1;
                     const endNum = startNum + 9;

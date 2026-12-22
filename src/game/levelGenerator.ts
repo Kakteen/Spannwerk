@@ -43,6 +43,8 @@ const SEASON_LANDMARKS: Record<SeasonType, LandmarkKind[]> = {
   summer: ['lighthouse', 'factory', 'crane', 'rockArch', 'dam', 'castle', 'radar', 'balloon', 'sunkenShip', 'waterfall', 'tent'],
   autumn: ['pumpkinPatch', 'scarecrow', 'windmill', 'ruin', 'castle', 'watchtower', 'cabin', 'waterfall', 'sunkenShip', 'signalTower', 'observatory'],
   winter: ['snowman', 'skiLift', 'observatory', 'iceberg', 'cabin', 'lighthouse', 'radar', 'signalTower', 'castle', 'waterfall', 'ruin'],
+  desert: ['pyramid', 'cactus', 'oasis', 'mesa', 'solarTower', 'rockArch', 'ruin', 'watchtower', 'tent', 'balloon', 'dam'],
+  jungle: ['temple', 'totem', 'stiltHut', 'palmGrove', 'vineArch', 'waterfall', 'ruin', 'watchtower', 'sunkenShip', 'dam', 'balloon'],
 };
 
 const SKY_MOODS: SkyMood[] = ['crisp', 'golden', 'mist', 'dawn', 'twilight', 'storm', 'alpine'];
@@ -52,6 +54,8 @@ const WATER_DECORS: Record<SeasonType, WaterDecorType[]> = {
   summer: ['buoys', 'rapids', 'mist', 'none'],
   autumn: ['rapids', 'mist', 'buoys', 'none'],
   winter: ['mist', 'rapids', 'none', 'buoys'],
+  desert: ['rapids', 'buoys', 'none', 'mist'],
+  jungle: ['lilypads', 'mist', 'rapids', 'buoys'],
 };
 
 const SPECIAL_ROTATION: Array<'wind' | 'clearance' | 'ruin' | 'stars' | 'gravity' | 'ice' | 'slope'> = [
@@ -83,6 +87,28 @@ export const LEVEL_CHAPTERS: LevelChapter[] = [
   { index: 7, name: 'Gebirgsviadukte', season: 'autumn', startIndex: 70, endIndex: 79 },
   { index: 8, name: 'Extreme Bauwerke', season: 'winter', startIndex: 80, endIndex: 89 },
   { index: 9, name: 'Ingenieurs-Meisterprüfungen', season: 'winter', startIndex: 90, endIndex: 99 },
+  // Wüste (Level 101-200)
+  { index: 10, name: 'Dünen & Trockentäler', season: 'desert', startIndex: 100, endIndex: 109 },
+  { index: 11, name: 'Oasenschluchten', season: 'desert', startIndex: 110, endIndex: 119 },
+  { index: 12, name: 'Rote Sandstein-Canyons', season: 'desert', startIndex: 120, endIndex: 129 },
+  { index: 13, name: 'Wüsten-Pylonen', season: 'desert', startIndex: 130, endIndex: 139 },
+  { index: 14, name: 'Salzebenen-Konvois', season: 'desert', startIndex: 140, endIndex: 149 },
+  { index: 15, name: 'Tafelberg-Steigungen', season: 'desert', startIndex: 150, endIndex: 159 },
+  { index: 16, name: 'Wüsten-Schleusen & Hubwerke', season: 'desert', startIndex: 160, endIndex: 169 },
+  { index: 17, name: 'Sonnenturm-Viadukte', season: 'desert', startIndex: 170, endIndex: 179 },
+  { index: 18, name: 'Sandsturm-Bauwerke', season: 'desert', startIndex: 180, endIndex: 189 },
+  { index: 19, name: 'Pharaonen-Meisterprüfungen', season: 'desert', startIndex: 190, endIndex: 199 },
+  // Dschungel (Level 201-300)
+  { index: 20, name: 'Mangroven-Stege', season: 'jungle', startIndex: 200, endIndex: 209 },
+  { index: 21, name: 'Regenwald-Flüsse', season: 'jungle', startIndex: 210, endIndex: 219 },
+  { index: 22, name: 'Lianen-Schluchten', season: 'jungle', startIndex: 220, endIndex: 229 },
+  { index: 23, name: 'Urwald-Hängebrücken', season: 'jungle', startIndex: 230, endIndex: 239 },
+  { index: 24, name: 'Expeditions-Schwerlast', season: 'jungle', startIndex: 240, endIndex: 249 },
+  { index: 25, name: 'Nebelwald-Pässe', season: 'jungle', startIndex: 250, endIndex: 259 },
+  { index: 26, name: 'Monsun-Hydraulik', season: 'jungle', startIndex: 260, endIndex: 269 },
+  { index: 27, name: 'Tempel-Viadukte', season: 'jungle', startIndex: 270, endIndex: 279 },
+  { index: 28, name: 'Tropensturm-Kolosse', season: 'jungle', startIndex: 280, endIndex: 289 },
+  { index: 29, name: 'Dschungel-Meisterprüfungen', season: 'jungle', startIndex: 290, endIndex: 299 },
 ];
 
 export type Archetype =
@@ -245,6 +271,226 @@ const EXTRA_NAMES: string[] = [
   'Gegengewichts-Wunder',
   'Flut-Feuerprobe',
   'Das Jahrhundertbauwerk',
+  // 101-110 (Dünen & Trockentäler - Wüste)
+  'Sandpfad',
+  'Trockenbach',
+  'Wüstentor',
+  'Dattelpalmen-Steg',
+  'Sandschlucht',
+  'Karawanenfurt',
+  'Glutrinne',
+  'Staubböschung',
+  'Nomadenbrücke',
+  'Dünenkamm',
+  // 111-120 (Oasenschluchten - Wüste)
+  'Oasenrand',
+  'Quellbecken',
+  'Palmenhain-Querung',
+  'Ockerklamm',
+  'Wüstenquelle',
+  'Kaktuspass',
+  'Smaragdoase',
+  'Sonnengraben',
+  'Schattenfels',
+  'Fata Morgana',
+  // 121-130 (Rote Sandstein-Canyons - Wüste)
+  'Rotfels-Bogen',
+  'Canyon-Schwelle',
+  'Terrakotta-Pfeiler',
+  'Kupferklamm',
+  'Schakal-Furt',
+  'Wüstenadler-Horst',
+  'Sandstein-Joch',
+  'Tiefer Canyon',
+  'Kojoten-Schlucht',
+  'Granat-Viadukt',
+  // 131-140 (Wüsten-Pylonen - Wüste)
+  'Hitzekabel',
+  'Sonnenseil',
+  'Dünen-Pylon',
+  'Schirokko-Träger',
+  'Spannmast-Oase',
+  'Wüstenwind-Seil',
+  'Gluthitze-Bügel',
+  'Felsnadel-Anker',
+  'Kamelpass-Brücke',
+  'Sandsturm-Pylon',
+  // 141-150 (Salzebenen-Konvois - Wüste)
+  'Salzpfannen-Damm',
+  'Erzmine-Zufahrt',
+  'Wüstentruck-Trasse',
+  'Bohrturm-Steg',
+  'Kupferkonvoi',
+  'Silbererz-Brücke',
+  'Tagebau-Rampe',
+  'Wüstenfracht-Achse',
+  'Gesteinswerk-Pass',
+  'Schwerlast-Canyon',
+  // 151-160 (Tafelberg-Steigungen - Wüste)
+  'Mesa-Aufstieg',
+  'Tafelberg-Rampe',
+  'Steilcanyon',
+  'Rotstein-Terrasse',
+  'Wüstenstufen',
+  'Plateau-Übergang',
+  'Doppel-Mesa',
+  'Klippenanstieg',
+  'Sonnenplateau',
+  'Tafelberg-Prüfung',
+  // 161-170 (Wüsten-Schleusen & Hubwerke - Wüste)
+  'Oasen-Hubbrücke',
+  'Stauwehr-Klappe',
+  'Wüstenkanal-Tor',
+  'Nil-Drehbrücke',
+  'Speicher-Hubwerk',
+  'Bewässerungs-Klappe',
+  'Schattental-Hub',
+  'Zwillings-Schleuse',
+  'Trockendock-Dreher',
+  'Wüstenhydraulik-Werk',
+  // 171-180 (Sonnenturm-Viadukte - Wüste)
+  'Sonnenturm-Pass',
+  'Heliostat-Schlucht',
+  'Sandsäulen-Viadukt',
+  'Gluttal-Bogen',
+  'Canyon-Inselpfeiler',
+  'Wüstenkamm-Träger',
+  'Spiegelmeer-Brücke',
+  'Rotfels-Hochstraße',
+  'Hitzeflimmer-Steg',
+  'Großer Mesa-Abgrund',
+  // 181-190 (Sandsturm-Bauwerke - Wüste)
+  'Sturzflut-Wadi',
+  'Wüstenkoloss',
+  'Wadi-Durchbruch',
+  'Chamsin-Pylon',
+  'Sandwehr-Hubbrücke',
+  'Oasen-Schwerkonvoi',
+  'Canyon-Klappbrücke',
+  'Staubflut-Kanal',
+  'Solarturm-Doppeltor',
+  'Obsidian-Stahlwerk',
+  // 191-200 (Pharaonen-Meisterprüfungen - Wüste)
+  'Pyramiden-Rampe',
+  'Sphinx-Klappbrücke',
+  'Wadi-Schleuse',
+  'Königstal-Hub',
+  'Obelisken-Viadukt',
+  'Samum-Doppeltor',
+  'Grand-Canyon-Prüfung',
+  'Sonnenbarke-Wunder',
+  'Wadi-Feuerprobe',
+  'Das Wüsten-Weltwunder',
+  // 201-210 (Mangroven-Stege - Dschungel)
+  'Mangroven-Furt',
+  'Urwaldbach',
+  'Farn-Steg',
+  'Moospfad',
+  'Sumpfgraben',
+  'Bambus-Brücke',
+  'Regenbogen-Schlucht',
+  'Morgentau-Ufer',
+  'Feuchtgebiet-Pass',
+  'Dschungel-Tor',
+  // 211-220 (Regenwald-Flüsse - Dschungel)
+  'Jadefluss',
+  'Orchideen-Tal',
+  'Seerosen-Bucht',
+  'Kaiman-Ufer',
+  'Grünwasser-Wehr',
+  'Tropenstrom',
+  'Urwald-Biegung',
+  'Smargd-Flussbank',
+  'Lagunen-Steg',
+  'Delta-Ausgang',
+  // 221-230 (Lianen-Schluchten - Dschungel)
+  'Lianen-Klamm',
+  'Jaguar-Fels',
+  'Moosbasalt-Kante',
+  'Papageien-Horst',
+  'Tempelfels-Pfeiler',
+  'Tiefer Urwaldgrund',
+  'Baumkronen-Schlucht',
+  'Tukan-Klammer',
+  'Grünstein-Bogen',
+  'Urwald-Granitpass',
+  // 231-240 (Urwald-Hängebrücken - Dschungel)
+  'Lianen-Seilzug',
+  'Kapokbaum-Mast',
+  'Kronendach-Steg',
+  'Monsun-Windkanal',
+  'Regenwald-Pylon',
+  'Grüne Zugspannung',
+  'Wolkenwald-Seilakt',
+  'Nebelkrone-Pfeiler',
+  'Dschungel-Sturmanker',
+  'Hängendes Dickicht',
+  // 241-250 (Expeditions-Schwerlast - Dschungel)
+  'Holzfäller-Rampe',
+  'Tropenholz-Werk',
+  'Expeditions-Depot',
+  'Kautschuk-Transport',
+  'Dschungel-Betonwerk',
+  'Urwald-Lastprobe',
+  'Sägewerk-Schneise',
+  'Bagger-Trasse',
+  'Regenwald-Frachtweg',
+  'Urwald-Schwerlastbrücke',
+  // 251-260 (Nebelwald-Pässe - Dschungel)
+  'Nebelwald-Versatz',
+  'Stufentempel-Rampe',
+  'Wasserfall-Abfahrt',
+  'Steildschungel-Pfad',
+  'Moosklippen-Kante',
+  'Inka-Terrassen',
+  'Hochwald-Stufe',
+  'Vulkanpass-Übergang',
+  'Terrassen-Gefälle',
+  'Nebelberg-Prüfung',
+  // 261-270 (Monsun-Hydraulik - Dschungel)
+  'Monsun-Hubbrücke',
+  'Pfahlbau-Klappe',
+  'Urwald-Zwillingshub',
+  'Schleusentempel-Tor',
+  'Lagunen-Drehbrücke',
+  'Mangroven-Klappe',
+  'Expeditions-Hubwerk',
+  'Doppel-Lianenbrücke',
+  'Kautschuk-Balance',
+  'Tropenhydraulik-Meister',
+  // 271-280 (Tempel-Viadukte - Dschungel)
+  'Tempel-Viadukt',
+  'Katarakt-Schlucht',
+  'Flussinsel-Heiligtum',
+  'Pyramidenstufen-Weg',
+  'Wolkennebel-Viadukt',
+  'Tropenbogen-Pass',
+  'Kaskaden-Überquerung',
+  'Dschungelkrone-Viadukt',
+  'Schrägseil-Lagune',
+  'Grüner Abgrund',
+  // 281-290 (Tropensturm-Kolosse - Dschungel)
+  'Monsunflut-Kammer',
+  'Urwald-Koloss',
+  'Zyklon-Passage',
+  'Teufelskrone-Pylon',
+  'Tropen-Hubwerk',
+  'Expeditions-Konvoi',
+  'Flussdelta-Klappe',
+  'Sintflut-Kanal',
+  'Tempel-Doppeltor',
+  'Basalt-Stahlwerk',
+  // 291-300 (Dschungel-Meisterprüfungen - Dschungel)
+  'Azteken-Prüfstand',
+  'Dschungel-Klappprüfung',
+  'Monsun-Schleusenfinale',
+  'Großer Tempel-Hub',
+  'Vulkankamm-Viadukt',
+  'Taifun-Doppeltor',
+  'Urwaldschlucht-Prüfung',
+  'Gegengewichts-Tempel',
+  'Tropensturm-Feuerprobe',
+  'Die Krone des Urwalds',
 ];
 
 function seeded(seed: number): () => number {
@@ -550,6 +796,162 @@ function pickArchetype(chapter: number, offset: number): Archetype {
     return list[offset];
   }
   // Chapter 9 (Levels 91-100, Ingenieurs-Meisterprüfungen)
+  if (chapter === 9) {
+    const list: Archetype[] = [
+      'splitHeight',
+      'bascule',
+      'flood',
+      'hydraulicLift',
+      'mountainPass',
+      'doubleLift',
+      'deepValley',
+      'swing',
+      'flood',
+      'triplePier', // Level 100 Grand Finale!
+    ];
+    return list[offset];
+  }
+  // Chapters 10-19 (Levels 101-200, Desert) and Chapters 20-29 (Levels 201-300, Jungle)
+  const subChapter = chapter % 10;
+  const biomeShift = Math.floor(chapter / 10) * 3;
+  const rotOffset = (offset + biomeShift) % 10;
+  if (subChapter === 0) {
+    const list: Archetype[] = [
+      'truss',
+      'brace',
+      'pier',
+      'throughTruss',
+      'arch',
+      'cantilever',
+      'woodChallenge',
+      'twinPier',
+      'asymmetricTower',
+      'arch',
+    ];
+    return list[rotOffset];
+  }
+  if (subChapter === 1) {
+    const list: Archetype[] = [
+      'woodChallenge',
+      'asymmetricTower',
+      'twinPier',
+      'cantilever',
+      'highSpeed',
+      'throughTruss',
+      'arch',
+      'convoy',
+      'islandTower',
+      'twinPier',
+    ];
+    return list[rotOffset];
+  }
+  if (subChapter === 2) {
+    const list: Archetype[] = [
+      'arch',
+      'throughTruss',
+      'woodChallenge',
+      'asymmetricTower',
+      'cantilever',
+      'twinPier',
+      'steelHeavy',
+      'arch',
+      'suspension',
+      'triplePier',
+    ];
+    return list[rotOffset];
+  }
+  if (subChapter === 3) {
+    const list: Archetype[] = [
+      'suspension',
+      'asymmetricTower',
+      'woodChallenge',
+      'highSpeed',
+      'suspension',
+      'throughTruss',
+      'islandTower',
+      'twinPier',
+      'cantilever',
+      'convoy',
+    ];
+    return list[rotOffset];
+  }
+  if (subChapter === 4) {
+    const list: Archetype[] = [
+      'steelHeavy',
+      'throughTruss',
+      'arch',
+      'convoy',
+      'twinPier',
+      'cantilever',
+      'woodChallenge',
+      'asymmetricTower',
+      'triplePier',
+      'steelHeavy',
+    ];
+    return list[rotOffset];
+  }
+  if (subChapter === 5) {
+    const list: Archetype[] = [
+      'splitHeight',
+      'uphill',
+      'downhill',
+      'uphill',
+      'deepValley',
+      'downhill',
+      'splitHeight',
+      'mountainPass',
+      'uphill',
+      'splitHeight',
+    ];
+    return list[rotOffset];
+  }
+  if (subChapter === 6) {
+    const list: Archetype[] = [
+      'hydraulicLift',
+      'bascule',
+      'hydraulicLift',
+      'doubleLift',
+      'swing',
+      'bascule',
+      'hydraulicLift',
+      'doubleLift',
+      'swing',
+      'doubleLift',
+    ];
+    return list[(offset + Math.floor(chapter / 10)) % 10];
+  }
+  if (subChapter === 7) {
+    const list: Archetype[] = [
+      'mountainPass',
+      'deepValley',
+      'islandTower',
+      'splitHeight',
+      'triplePier',
+      'uphill',
+      'arch',
+      'mountainPass',
+      'suspension',
+      'deepValley',
+    ];
+    return list[rotOffset];
+  }
+  if (subChapter === 8) {
+    const list: Archetype[] = [
+      'flood',
+      'steelHeavy',
+      'flood',
+      'asymmetricTower',
+      'hydraulicLift',
+      'convoy',
+      'bascule',
+      'flood',
+      'doubleLift',
+      'steelHeavy',
+    ];
+    return list[rotOffset];
+  }
+  // subChapter === 9 (Desert Finale Level 200 / Jungle Finale Level 300)
+  if (offset === 9) return 'triplePier';
   const list: Archetype[] = [
     'splitHeight',
     'bascule',
@@ -560,69 +962,76 @@ function pickArchetype(chapter: number, offset: number): Archetype {
     'deepValley',
     'swing',
     'flood',
-    'triplePier', // Level 100 Grand Finale!
+    'triplePier',
   ];
-  return list[offset];
+  return list[(offset + Math.floor(chapter / 10)) % 9];
+}
+
+function getEffectiveProgressionChapter(chapter: number): number {
+  if (chapter <= 9) return chapter;
+  const sub = chapter % 10;
+  return Math.min(9, Math.max(2, sub + (chapter >= 20 ? 1 : 0)));
 }
 
 function pickVehicleTypes(chapter: number, offset: number, arch: Archetype): VehicleType[] {
-  if (chapter === 9 && offset === 9) {
-    // Level 100 Grand Finale: 4-vehicle ultra-heavy armada
+  const progChapter = getEffectiveProgressionChapter(chapter);
+  if ((chapter === 9 || chapter === 19 || chapter === 29) && offset === 9) {
+    // Biome Grand Finales (L100, L200, L300): 4-vehicle ultra-heavy armada
     return ['suv', 'van', 'truck', 'truck'];
   }
   if (arch === 'hydraulicLift' || arch === 'bascule' || arch === 'doubleLift' || arch === 'swing') {
-    if (chapter >= 9) return ['van', 'truck'];
-    if (chapter >= 8) return ['suv', 'car'];
+    if (progChapter >= 9) return ['van', 'truck'];
+    if (progChapter >= 8) return ['suv', 'car'];
     return offset % 2 === 0 ? ['car', 'suv'] : ['van'];
   }
   if (arch === 'flood') {
-    return chapter >= 9 ? ['suv', 'van', 'truck'] : ['suv', 'van'];
+    return progChapter >= 9 ? ['suv', 'van', 'truck'] : ['suv', 'van'];
   }
   if (arch === 'uphill' || arch === 'downhill' || arch === 'splitHeight' || arch === 'mountainPass') {
-    if (chapter >= 9) return ['van', 'truck', 'truck'];
-    if (chapter >= 8) return ['suv', 'truck'];
-    if (chapter >= 7) return ['van', 'truck'];
+    if (progChapter >= 9) return ['van', 'truck', 'truck'];
+    if (progChapter >= 8) return ['suv', 'truck'];
+    if (progChapter >= 7) return ['van', 'truck'];
     return offset % 2 === 0 ? ['suv', 'van'] : ['car', 'suv'];
   }
   if (arch === 'deepValley') {
-    if (chapter >= 9) return ['van', 'truck', 'truck'];
-    return chapter >= 8 ? ['van', 'truck'] : ['suv', 'van'];
+    if (progChapter >= 9) return ['van', 'truck', 'truck'];
+    return progChapter >= 8 ? ['van', 'truck'] : ['suv', 'van'];
   }
   if (arch === 'convoy') {
-    if (chapter >= 8) return ['van', 'truck', 'truck'];
-    if (chapter >= 6) return ['suv', 'truck', 'truck'];
-    if (chapter >= 4) return ['truck', 'truck'];
+    if (progChapter >= 8) return ['van', 'truck', 'truck'];
+    if (progChapter >= 6) return ['suv', 'truck', 'truck'];
+    if (progChapter >= 4) return ['truck', 'truck'];
     return ['suv', 'truck'];
   }
   if (arch === 'highSpeed') {
-    if (chapter >= 4) return ['car', 'suv', 'car'];
+    if (progChapter >= 4) return ['car', 'suv', 'car'];
     return ['car', 'car'];
   }
   if (arch === 'steelHeavy') {
-    if (chapter >= 8) return ['truck', 'truck', 'truck'];
-    if (chapter >= 6) return ['truck', 'truck'];
+    if (progChapter >= 8) return ['truck', 'truck', 'truck'];
+    if (progChapter >= 6) return ['truck', 'truck'];
     return ['truck'];
   }
   if (arch === 'woodChallenge') {
-    if (chapter >= 7) return ['car', 'suv', 'van'];
+    if (progChapter >= 7) return ['car', 'suv', 'van'];
     return offset % 2 === 0 ? ['suv', 'van'] : ['car', 'van'];
   }
-  if (chapter >= 9) {
+  if (progChapter >= 9) {
     return offset % 2 === 0 ? ['suv', 'truck', 'truck'] : ['van', 'truck', 'truck'];
   }
-  if (chapter >= 8) {
+  if (progChapter >= 8) {
     return offset % 2 === 0 ? ['suv', 'van', 'truck'] : ['truck', 'truck'];
   }
-  if (chapter >= 6) {
+  if (progChapter >= 6) {
     return offset % 2 === 0 ? ['car', 'van', 'truck'] : ['suv', 'truck'];
   }
-  if (chapter >= 4) {
+  if (progChapter >= 4) {
     return offset % 2 === 0 ? ['suv', 'van', 'truck'] : ['suv', 'truck'];
   }
-  if (chapter >= 2) {
+  if (progChapter >= 2) {
     return offset % 2 === 0 ? ['suv', 'van'] : ['truck'];
   }
-  if (chapter >= 1) {
+  if (progChapter >= 1) {
     return offset % 2 === 0 ? ['car', 'suv'] : ['suv', 'van'];
   }
   return offset < 8 ? ['car'] : ['car', 'suv'];
@@ -796,54 +1205,57 @@ export function generateExtraLevels(): LevelDef[] {
   let prevStarterPattern: StarterPattern | null = 'pierStruts'; // L6 has pier struts
   let prevSpecialTag: string | null = 'Sturmböen'; // L6 has wind
 
-  for (let idx = 6; idx < 100; idx++) {
+  for (let idx = 6; idx < 300; idx++) {
     const levelNum = idx + 1;
     const chapter = Math.floor(idx / 10);
+    const biomeIdx = Math.floor(chapter / 10);
+    const progChapter = getEffectiveProgressionChapter(chapter);
+    const isBiomeFinale = levelNum === 100 || levelNum === 200 || levelNum === 300;
     const offset = idx % 10;
     const season = getLevelSeason(idx);
     const rng = seeded(levelNum * 7919 + 137);
     const arch = pickArchetype(chapter, offset);
     const vehicleTypes = pickVehicleTypes(chapter, offset, arch);
     const hasHeavy = vehicleTypes.includes('truck');
-    const lateTier = chapter >= 6;
-    const extremeTier = chapter >= 8;
+    const lateTier = progChapter >= 6;
+    const extremeTier = progChapter >= 8;
 
     // Drastic progressive vehicle mass escalation (1.0x -> 1.52x, wood challenges stay solvable, steel posts remain realistic)
-    const rawMassScale = [1.0, 1.04, 1.09, 1.14, 1.2, 1.26, 1.32, 1.38, 1.44, 1.48][chapter] ?? 1.48;
+    const rawMassScale = [1.0, 1.04, 1.09, 1.14, 1.2, 1.26, 1.32, 1.38, 1.44, 1.48][progChapter] ?? 1.48;
     const massScale =
-      levelNum === 100
+      isBiomeFinale
         ? 1.52
         : arch === 'woodChallenge'
           ? Math.min(rawMassScale, 1.1)
           : rawMassScale;
 
     // Progressive panel count (panels * 2 = span in meters), growing drastically up to 28m!
-    const spanBonus = Math.floor(chapter / 2); // 0..4 extra panels (+0..+8m)
+    const spanBonus = Math.floor(progChapter / 2); // 0..4 extra panels (+0..+8m)
     let panels = 5;
     if (arch === 'truss' || arch === 'highSpeed') panels = 5 + Math.min(3, spanBonus);
     else if (arch === 'brace') panels = 5 + Math.min(2, spanBonus);
-    else if (arch === 'woodChallenge') panels = 5 + (chapter >= 6 ? 1 : 0); // 10-12m realistic wood statics
+    else if (arch === 'woodChallenge') panels = 5 + (progChapter >= 6 ? 1 : 0); // 10-12m realistic wood statics
     else if (arch === 'throughTruss') panels = 6 + Math.min(4, spanBonus); // 12-20m
     else if (arch === 'arch') panels = 6 + Math.min(4, spanBonus); // 12-20m
     else if (arch === 'pier') panels = 7 + Math.min(3, spanBonus); // 14-20m
     else if (arch === 'asymmetricTower') panels = 7 + Math.min(4, spanBonus); // 14-22m
     else if (arch === 'cantilever') panels = 7 + Math.min(4, spanBonus); // 14-22m
-    else if (arch === 'suspension') panels = 7 + Math.min(5, spanBonus + (chapter >= 7 ? 1 : 0)); // 14-24m
+    else if (arch === 'suspension') panels = 7 + Math.min(5, spanBonus + (progChapter >= 7 ? 1 : 0)); // 14-24m
     else if (arch === 'islandTower') panels = 8 + Math.min(4, spanBonus); // 16-24m
     else if (arch === 'twinPier') panels = 8 + Math.min(4, spanBonus); // 16-24m
-    else if (arch === 'triplePier') panels = 10 + Math.min(3, Math.floor(chapter / 3)); // 20-26m
+    else if (arch === 'triplePier') panels = 10 + Math.min(3, Math.floor(progChapter / 3)); // 20-26m
     else if (arch === 'convoy' || arch === 'steelHeavy') panels = 7 + Math.min(4, spanBonus); // 14-22m
-    else if (arch === 'uphill' || arch === 'downhill') panels = 6 + Math.min(3, Math.floor(chapter / 3)); // 12-18m
-    else if (arch === 'splitHeight') panels = chapter >= 9 ? 11 : 7 + Math.min(3, Math.floor(chapter / 3)); // 14-22m
-    else if (arch === 'deepValley') panels = 9 + Math.min(3, Math.floor(chapter / 3)); // 18-24m
-    else if (arch === 'mountainPass') panels = chapter >= 9 ? 12 : 8 + Math.min(3, Math.floor(chapter / 3)); // 16-24m
-    else if (arch === 'hydraulicLift') panels = chapter >= 9 ? 10 : chapter >= 8 ? 8 : 6 + (offset >= 5 ? 2 : 0); // 12, 16, 20m
-    else if (arch === 'bascule') panels = chapter >= 9 ? 10 : chapter >= 8 ? 8 : 6 + (offset >= 4 ? 2 : 0); // 12, 16, 20m
-    else if (arch === 'doubleLift') panels = chapter >= 9 ? 10 : chapter >= 8 ? 8 : 6 + (offset >= 6 ? 2 : 0); // 12, 16, 20m
-    else if (arch === 'swing') panels = chapter >= 9 ? 10 : chapter >= 8 ? 8 : 6 + (offset >= 5 ? 2 : 0); // 12, 16, 20m
-    else if (arch === 'flood') panels = chapter >= 9 ? 11 : 7 + Math.min(3, Math.floor(chapter / 3)); // 14-22m
+    else if (arch === 'uphill' || arch === 'downhill') panels = 6 + Math.min(3, Math.floor(progChapter / 3)); // 12-18m
+    else if (arch === 'splitHeight') panels = progChapter >= 9 ? 11 : 7 + Math.min(3, Math.floor(progChapter / 3)); // 14-22m
+    else if (arch === 'deepValley') panels = 9 + Math.min(3, Math.floor(progChapter / 3)); // 18-24m
+    else if (arch === 'mountainPass') panels = progChapter >= 9 ? 12 : 8 + Math.min(3, Math.floor(progChapter / 3)); // 16-24m
+    else if (arch === 'hydraulicLift') panels = progChapter >= 9 ? 10 + ((offset + biomeIdx) % 3) : progChapter >= 8 ? 8 + ((offset + biomeIdx) % 3) : 6 + (offset >= 5 ? 2 : 0) + (biomeIdx === 1 ? 1 : biomeIdx === 2 ? (offset % 2 === 0 ? 1 : 3) : 0);
+    else if (arch === 'bascule') panels = progChapter >= 9 ? 10 + ((offset + biomeIdx * 2) % 3) : progChapter >= 8 ? 8 + ((offset + biomeIdx * 2) % 3) : 6 + (offset >= 4 ? 2 : 0) + (biomeIdx === 1 ? 1 : biomeIdx === 2 ? (offset % 2 === 0 ? 1 : 3) : 0);
+    else if (arch === 'doubleLift') panels = progChapter >= 9 ? 10 + ((offset * 2 + biomeIdx) % 3) : progChapter >= 8 ? 8 + ((offset * 2 + biomeIdx) % 3) : 6 + (offset >= 6 ? 2 : 0) + (biomeIdx === 1 ? 1 : biomeIdx === 2 ? (offset % 2 === 0 ? 1 : 3) : 0);
+    else if (arch === 'swing') panels = progChapter >= 9 ? 10 + ((offset + biomeIdx * 2) % 3) : progChapter >= 8 ? 8 + ((offset + biomeIdx * 2) % 3) : 6 + (offset >= 5 ? 2 : 0) + (biomeIdx === 1 ? 1 : biomeIdx === 2 ? (offset % 2 === 0 ? 1 : 3) : 0);
+    else if (arch === 'flood') panels = progChapter >= 9 ? 11 : 7 + Math.min(3, Math.floor(progChapter / 3));
 
-    if (levelNum === 100) {
+    if (isBiomeFinale) {
       panels = 14; // 28m Grand Finale Mega-Span!
     }
 
@@ -851,12 +1263,12 @@ export function generateExtraLevels(): LevelDef[] {
     const halfSpan = span / 2;
     const waterOffsets = [3.8, 4.4, 5.1, 5.7, 6.4, 4.7, 6.8, 4.1];
     const waterLevel =
-      levelNum === 100
+      isBiomeFinale
         ? 6.2
         : Number(
             Math.max(
               3.8,
-              Math.min(6.8, waterOffsets[(idx * 3 + chapter) % waterOffsets.length] + (chapter >= 7 ? 0.2 : 0))
+              Math.min(6.8, waterOffsets[(idx * 3 + chapter) % waterOffsets.length] + (progChapter >= 7 ? 0.2 : 0))
             ).toFixed(1)
           );
     const cliffOuterX = Math.max(32, halfSpan + 24);
@@ -868,12 +1280,13 @@ export function generateExtraLevels(): LevelDef[] {
       deckXs.push(-halfSpan + i * 2);
     }
 
-    // Per-level mounting point variation helpers (no consecutive levels repeat!)
-    const rockDepthOptions = [1.5, 2.0, 2.5, 3.0, 3.5];
-    const leftRockY = rockDepthOptions[(idx * 3 + chapter) % rockDepthOptions.length];
-    const rightRockY = rockDepthOptions[(idx * 5 + 1 + chapter) % rockDepthOptions.length];
-    const leftWoodRockY = [1.0, 1.5, 1.8][(idx + offset) % 3];
-    const rightWoodRockY = [1.0, 1.5, 1.8][(idx * 2 + 1) % 3];
+    // Per-level mounting point variation helpers (no consecutive levels repeat across all 300 levels!)
+    const rockDepthOptions = [1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 3.5];
+    const leftRockY = rockDepthOptions[(idx * 3 + chapter + biomeIdx * 2) % rockDepthOptions.length];
+    const rightRockY = rockDepthOptions[(idx * 5 + 1 + chapter + biomeIdx * 3) % rockDepthOptions.length];
+    const woodDepthOptions = [1.0, 1.25, 1.5, 1.75, 2.0];
+    const leftWoodRockY = woodDepthOptions[(idx + chapter + offset + biomeIdx * 2) % woodDepthOptions.length];
+    const rightWoodRockY = woodDepthOptions[(idx * 2 + chapter * 3 + 1 + biomeIdx * 3) % woodDepthOptions.length];
 
     // Varied cliff silhouette per level (guaranteed different from previous level)
     let cliffProfile = CLIFF_PROFILES[(idx * 2 + chapter) % CLIFF_PROFILES.length];
@@ -973,7 +1386,7 @@ export function generateExtraLevels(): LevelDef[] {
     if (arch === 'throughTruss') {
       archLabel = 'Obergurt-Fachwerk';
       availableMaterials = ['road', 'wood', 'steel'];
-      const trussH = [2.0, 2.5, 3.0][(idx + chapter) % 3];
+      const trussH = [2.0, 2.5, 3.0][(idx + chapter + biomeIdx) % 3];
       towerTopY = -trussH;
       anchors.push(
         { id: 'a_left_top', x: -halfSpan, y: -trussH, fixed: true, anchorKind: 'rock' },
@@ -1008,7 +1421,7 @@ export function generateExtraLevels(): LevelDef[] {
         specs.push({ ax: -halfSpan + i * 2, ay: 0, bx: -halfSpan + i * 2, by: -trussH, material: 'steel' });
       }
       for (let i = 0; i < panels; i++) {
-        if (lateTier || span >= 16) {
+        if (lateTier || span >= 14 || progChapter >= 3) {
           specs.push({ ax: -halfSpan + i * 2, ay: 0, bx: -halfSpan + (i + 1) * 2, by: -trussH, material: 'steel' });
           specs.push({ ax: -halfSpan + i * 2, ay: -trussH, bx: -halfSpan + (i + 1) * 2, by: 0, material: 'steel' });
         } else if (i < panels / 2) {
@@ -1025,11 +1438,11 @@ export function generateExtraLevels(): LevelDef[] {
     } else if (arch === 'arch') {
       archLabel = 'Druckbogen';
       availableMaterials = ['road', 'wood', 'steel'];
-      const springY = [2.0, 2.5, 3.0, 3.5][(idx * 2 + offset) % 4];
+      const springY = [2.0, 2.25, 2.5, 2.75, 3.0, 3.5][(idx * 2 + offset + biomeIdx) % 6];
       const springR = Math.min(3.5, Math.max(2.0, rightRockY));
-      const useAsymArch = idx % 2 === 1 && span >= 12;
+      const useAsymArch = (idx + biomeIdx) % 2 === 1 && span >= 12;
       const actualRightY = useAsymArch ? springR : springY;
-      const archRise = [1.4, 1.8, 2.2][(idx + chapter) % 3];
+      const archRise = [1.4, 1.8, 2.2][(idx + chapter + biomeIdx) % 3];
 
       anchors.push(
         { id: 'a_left_arch', x: -halfSpan, y: springY, fixed: true, anchorKind: 'rock' },
@@ -1087,7 +1500,7 @@ export function generateExtraLevels(): LevelDef[] {
         { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' }
       );
       // Taller proper cable-angle towers on late cantilevers + mid pier support on 16m+ spans
-      const addBackstay = chapter >= 3 && idx % 2 === 0;
+      const addBackstay = progChapter >= 3 && idx % 2 === 0;
       const bsOff = [2.0, 2.5, 3.0][idx % 3];
       if (addBackstay) {
         towerTopY = -4.8;
@@ -1106,7 +1519,7 @@ export function generateExtraLevels(): LevelDef[] {
         anchors.push({ id: 'a_ct_mid', x: midCX, y: 2.5, fixed: true, anchorKind: 'rock' });
         addPierCliff(midCX, 2.5, 0.6);
       }
-      const chordMat: MaterialType = hasHeavy || chapter >= 3 || span >= 14 || leftRockY > 1.8 || rightRockY > 1.8 ? 'steel' : 'wood';
+      const chordMat: MaterialType = hasHeavy || progChapter >= 3 || span >= 14 || leftRockY > 1.8 || rightRockY > 1.8 ? 'steel' : 'wood';
       const lUseSteel = leftRockY > 1.8 || chordMat === 'steel';
       const rUseSteel = rightRockY > 1.8 || chordMat === 'steel';
       specs = [
@@ -1197,7 +1610,7 @@ export function generateExtraLevels(): LevelDef[] {
         { id: 'a_right_low', x: halfSpan, y: rightWoodRockY, fixed: true, anchorKind: 'rock' }
       );
       const midAnchorX = deckXs[Math.floor(panels / 2)];
-      const midY = 2.0;
+      const midY = [1.75, 2.0, 2.25][(idx + chapter + biomeIdx) % 3];
       anchors.push({ id: 'a_wood_mid', x: midAnchorX, y: midY, fixed: true, anchorKind: 'rock' });
       addPierCliff(midAnchorX, midY, 0.55);
 
@@ -1209,7 +1622,7 @@ export function generateExtraLevels(): LevelDef[] {
           height: 2.0,
           chordMaterial: 'wood',
           webMaterial: 'wood',
-          xBrace: chapter >= 4,
+          xBrace: progChapter >= 4,
         }),
         { ax: -halfSpan, ay: leftWoodRockY, bx: -halfSpan + 2, by: 0, material: 'wood' },
         { ax: halfSpan, ay: rightWoodRockY, bx: halfSpan - 2, by: 0, material: 'wood' },
@@ -1243,7 +1656,13 @@ export function generateExtraLevels(): LevelDef[] {
           ? rawIndices
           : [2, Math.floor(panels / 2), panels - 2];
 
-      const pierYs = pierIndices.map((_, pi) => [1.5, 2.0, 2.5, 3.0][(idx + pi * 2 + chapter) % 4]);
+      const pierYs = isBiomeFinale
+        ? levelNum === 200
+          ? [2.0, 2.5, 2.0]
+          : levelNum === 300
+            ? [2.0, 2.75, 2.25]
+            : [1.5, 2.5, 1.5]
+        : pierIndices.map((_, pi) => [1.5, 2.0, 2.5, 3.0][(idx + pi * 2 + chapter + biomeIdx) % 4]);
 
       anchors.push(
         { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
@@ -1256,8 +1675,8 @@ export function generateExtraLevels(): LevelDef[] {
         addPierCliff(px, py, 0.62);
       });
 
-      // Level 100 Grand Finale gets twin pylons ON the outer piers for a legendary hybrid viaduct!
-      const isFinale = levelNum === 100;
+      // Biome Grand Finales (L100, L200, L300) get twin pylons ON the outer piers for a legendary hybrid viaduct!
+      const isFinale = isBiomeFinale;
       if (isFinale) {
         towerTopY = -5.5;
         const t1x = deckXs[pierIndices[0]];
@@ -1292,28 +1711,36 @@ export function generateExtraLevels(): LevelDef[] {
         for (const tx of [t1x, t2x]) {
           for (const dx of [-6, -4, -2, 2, 4, 6]) {
             const targetX = tx + dx;
-            if (targetX >= -halfSpan && targetX <= halfSpan && Math.hypot(dx, -towerTopY) <= 8.4) {
-              specs.push({ ax: tx, ay: towerTopY, bx: targetX, by: 0, material: 'cable' });
+            if (targetX >= -halfSpan && targetX <= halfSpan && Math.hypot(dx, -3.0 - towerTopY) <= 8.4) {
+              specs.push({ ax: tx, ay: towerTopY, bx: targetX, by: -3.0, material: 'cable' });
             }
           }
         }
       }
       mountTag = isFinale
-        ? '28 m Mega-Viadukt'
+        ? levelNum === 200
+          ? '28 m Wüsten-Viadukt'
+          : levelNum === 300
+            ? '28 m Urwald-Viadukt'
+            : '28 m Mega-Viadukt'
         : `Pfeiler ${pierIndices.map((d) => deckXs[d]).join('/')}`;
       hint = isFinale
-        ? 'Das Jahrhundertbauwerk! Drei Pfeiler, zwei Pylone, Sturm & 4-Fahrzeug-Armada.'
+        ? levelNum === 200
+          ? 'Das Wüsten-Weltwunder! Drei Pfeiler, zwei Pylone, Samum-Orkan & 4-Fahrzeug-Armada.'
+          : levelNum === 300
+            ? 'Die Krone des Urwalds! Drei Pfeiler, zwei Pylone, Monsunsturm & 4-Fahrzeug-Armada.'
+            : 'Das Jahrhundertbauwerk! Drei Pfeiler, zwei Pylone, Sturm & 4-Fahrzeug-Armada.'
         : 'Versetzte Strompfeiler auf unterschiedlichen Höhen – passe jedes Feld individuell an.';
     } else if (arch === 'twinPier') {
       archLabel = 'Zwillingspfeiler';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
       // Vary both spacing AND asymmetry AND pier elevations!
-      const pLIdx = 2 + (idx % Math.max(1, Math.floor(panels / 2) - 2));
-      const pRIdx = panels - 2 - ((idx + 1) % Math.max(1, Math.floor(panels / 2) - 2));
+      const pLIdx = 2 + ((idx + biomeIdx) % Math.max(1, Math.floor(panels / 2) - 2));
+      const pRIdx = panels - 2 - ((idx + 1 + biomeIdx) % Math.max(1, Math.floor(panels / 2) - 2));
       const pLX = deckXs[Math.min(pLIdx, Math.floor(panels / 2) - 1)];
       const pRX = deckXs[Math.max(pRIdx, Math.floor(panels / 2) + 1)];
-      const pLY = [1.5, 2.0, 2.5, 3.0][(idx + chapter) % 4];
-      const pRY = [1.5, 2.0, 2.5, 3.0][(idx * 3 + 2) % 4];
+      const pLY = [1.5, 1.75, 2.0, 2.5, 3.0][(idx + chapter + biomeIdx * 2) % 5];
+      const pRY = [1.5, 1.75, 2.0, 2.5, 3.0][(idx * 3 + 2 + biomeIdx) % 5];
 
       anchors.push(
         { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
@@ -1324,7 +1751,7 @@ export function generateExtraLevels(): LevelDef[] {
       addPierCliff(pLX, pLY, 0.62);
       addPierCliff(pRX, pRY, 0.62);
 
-      const needSteel = hasHeavy || chapter >= 4 || Math.max(leftRockY, rightRockY, pLY, pRY) > 1.8;
+      const needSteel = hasHeavy || progChapter >= 4 || Math.max(leftRockY, rightRockY, pLY, pRY) > 1.8;
       const chordMat: MaterialType = needSteel ? 'steel' : 'wood';
       specs = [
         ...createDeckTruss({
@@ -1347,11 +1774,11 @@ export function generateExtraLevels(): LevelDef[] {
       archLabel = 'Inselturm';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
       // Shift the island pier and central pylon off-center!
-      const centerSlot = Math.floor(panels / 2) + (idx % 3 === 0 ? -1 : idx % 3 === 1 ? 0 : 1);
+      const centerSlot = Math.floor(panels / 2) + ((idx + biomeIdx) % 3 === 0 ? -1 : (idx + biomeIdx) % 3 === 1 ? 0 : 1);
       const safeSlot = Math.max(2, Math.min(panels - 2, centerSlot));
       const islandX = deckXs[safeSlot];
-      const islandY = [1.5, 2.0, 2.5, 3.0][(idx + offset) % 4];
-      towerTopY = -([4.0, 4.5, 5.0, 5.5][(idx * 2 + chapter) % 4]);
+      const islandY = [1.5, 1.75, 2.0, 2.5, 3.0][(idx + offset + biomeIdx * 2) % 5];
+      towerTopY = -([4.0, 4.5, 5.0, 5.5][(idx * 2 + chapter + biomeIdx) % 4]);
 
       anchors.push(
         { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
@@ -1369,7 +1796,7 @@ export function generateExtraLevels(): LevelDef[] {
           endX: halfSpan,
           panels,
           height: heavyTrussH,
-          chordMaterial: hasHeavy || chapter >= 4 ? 'steel' : 'wood',
+          chordMaterial: hasHeavy || progChapter >= 4 ? 'steel' : 'wood',
           webMaterial: hasHeavy || lateTier ? 'steel' : 'wood',
           xBrace: lateTier,
         }),
@@ -1392,11 +1819,12 @@ export function generateExtraLevels(): LevelDef[] {
       archLabel = 'Hängebrücke';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
       // Vary left and right tower heights independently AND backstay distances!
-      const tLY = -([3.8, 4.5, 5.0, 5.5][(idx + chapter) % 4]);
-      const tRY = -([3.8, 4.5, 5.0, 5.5][(idx * 3 + 1) % 4]);
+      const tOpts = span >= 16 ? [4.0, 4.4, 4.8, 5.2, 5.5] : [3.8, 4.2, 4.5, 5.0, 5.5];
+      const tLY = -(tOpts[(idx + chapter + biomeIdx) % 5]);
+      const tRY = -(tOpts[(idx * 3 + 1 + biomeIdx * 2) % 5]);
       towerTopY = Math.min(tLY, tRY);
-      const bsL = [2.0, 2.5, 3.0][idx % 3];
-      const bsR = [2.0, 2.5, 3.0][(idx + 1) % 3];
+      const bsL = [2.0, 2.5, 3.0][(idx + biomeIdx) % 3];
+      const bsR = [2.0, 2.5, 3.0][(idx + 1 + biomeIdx) % 3];
 
       anchors.push(
         { id: 'a_tower_l', x: -halfSpan, y: tLY, fixed: true, anchorKind: 'tower' },
@@ -1426,7 +1854,7 @@ export function generateExtraLevels(): LevelDef[] {
           height: heavyTrussH,
           chordMaterial: 'steel',
           webMaterial: 'steel',
-          xBrace: lateTier,
+          xBrace: lateTier || span >= 16 || hasHeavy,
         }),
         { ax: -halfSpan, ay: tLY, bx: -halfSpan - bsL, by: 0, material: 'cable' },
         { ax: halfSpan, ay: tRY, bx: halfSpan + bsR, by: 0, material: 'cable' },
@@ -1451,11 +1879,11 @@ export function generateExtraLevels(): LevelDef[] {
       hint = 'Unterschiedlich hohe Pylone und Rückhalteanker – halte alle Zugseile symmetrisch straff!';
     } else if (arch === 'pier') {
       archLabel = 'Mittelpfeiler';
-      availableMaterials = chapter >= 3 ? ['road', 'wood', 'steel', 'cable'] : ['road', 'wood', 'steel'];
+      availableMaterials = progChapter >= 3 ? ['road', 'wood', 'steel', 'cable'] : ['road', 'wood', 'steel'];
       // Offset the pier left/right across levels instead of always x=0!
-      const pSlot = Math.max(2, Math.min(panels - 2, Math.floor(panels / 2) + ((idx % 3) - 1)));
+      const pSlot = Math.max(2, Math.min(panels - 2, Math.floor(panels / 2) + (((idx + biomeIdx) % 3) - 1)));
       const pierX = deckXs[pSlot];
-      const pierY = [1.5, 2.0, 2.5, 3.0][(idx * 2 + chapter) % 4];
+      const pierY = [1.5, 1.75, 2.0, 2.5, 3.0][(idx * 2 + chapter + biomeIdx * 2) % 5];
 
       anchors.push(
         { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
@@ -1464,7 +1892,7 @@ export function generateExtraLevels(): LevelDef[] {
       );
       addPierCliff(pierX, pierY, 0.65);
 
-      const needSteel = hasHeavy || chapter >= 3 || Math.max(leftRockY, rightRockY, pierY) > 1.8;
+      const needSteel = hasHeavy || progChapter >= 3 || Math.max(leftRockY, rightRockY, pierY) > 1.8;
       const mat: MaterialType = needSteel ? 'steel' : 'wood';
       specs = [
         ...createDeckTruss({
@@ -1494,8 +1922,8 @@ export function generateExtraLevels(): LevelDef[] {
       const midX = deckXs[Math.floor(panels / 2)];
       const hp1X = deckXs[Math.max(2, Math.floor(panels / 3))];
       const hp2X = deckXs[Math.min(panels - 2, Math.ceil((panels * 2) / 3))];
-      const hp1Y = [2.0, 2.5, 3.0][(idx + chapter) % 3];
-      const hp2Y = [2.0, 2.5, 3.0][(idx * 2 + 1) % 3];
+      const hp1Y = [1.75, 2.0, 2.25, 2.5, 3.0][(idx + chapter + biomeIdx) % 5];
+      const hp2Y = [1.75, 2.0, 2.25, 2.5, 3.0][(idx * 2 + 1 + biomeIdx * 2) % 5];
 
       if (useTwinHeavyPiers) {
         anchors.push(
@@ -1549,7 +1977,7 @@ export function generateExtraLevels(): LevelDef[] {
           height: heavyTrussH,
           chordMaterial: 'steel',
           webMaterial: 'steel',
-          xBrace: chapter >= 4,
+          xBrace: progChapter >= 4,
         }),
         { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: 'steel' },
         { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: 'steel' },
@@ -1616,7 +2044,10 @@ export function generateExtraLevels(): LevelDef[] {
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
       const p1X = deckXs[Math.max(2, Math.floor(panels / 3))];
       const p2X = deckXs[Math.min(panels - 2, Math.ceil((panels * 2) / 3))];
-      const pY = arch === 'flood' ? 2.0 : 2.8;
+      const pY =
+        arch === 'flood'
+          ? [1.75, 2.0, 2.25][(idx + biomeIdx) % 3]
+          : [2.5, 2.8, 3.1][(idx + biomeIdx) % 3];
       anchors.push(
         { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
         { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' },
@@ -1662,8 +2093,8 @@ export function generateExtraLevels(): LevelDef[] {
           : 'Große Tiefenschlucht mit zwei Pfeilern und Pylonseilen über dem Wasserfall.';
     } else {
       archLabel = 'Felsstreben';
-      availableMaterials = chapter >= 1 ? ['road', 'wood', 'steel'] : ['road', 'wood'];
-      const needSteel = chapter >= 2 || hasHeavy || Math.max(leftRockY, rightRockY) > 1.8;
+      availableMaterials = progChapter >= 1 ? ['road', 'wood', 'steel'] : ['road', 'wood'];
+      const needSteel = progChapter >= 2 || hasHeavy || Math.max(leftRockY, rightRockY) > 1.8;
       const lRY = needSteel ? leftRockY : leftWoodRockY;
       const rRY = needSteel ? rightRockY : rightWoodRockY;
       anchors.push(
@@ -1676,9 +2107,10 @@ export function generateExtraLevels(): LevelDef[] {
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
+          height: needSteel && span >= 12 ? 2.4 : 2.0,
           chordMaterial: mat,
-          webMaterial: hasHeavy ? 'steel' : 'wood',
+          webMaterial: hasHeavy || needSteel ? 'steel' : 'wood',
+          xBrace: needSteel && (span >= 12 || progChapter >= 2),
         }),
         { ax: -halfSpan, ay: lRY, bx: -halfSpan + 2, by: 0, material: mat },
         { ax: halfSpan, ay: rRY, bx: halfSpan - 2, by: 0, material: mat },
@@ -1695,16 +2127,21 @@ export function generateExtraLevels(): LevelDef[] {
       arch === 'swing';
     let hydraulicResult: HydraulicBuildResult | null = null;
     if (isHydraulic) {
-      const cylForce = chapter >= 9 ? 160000 : chapter >= 8 ? 140000 : 120000;
+      const cylForce = progChapter >= 9 ? 160000 : progChapter >= 8 ? 140000 : 120000;
       const dur = 1.15 + (offset % 3) * 0.15;
+      const hydRockOpts = [1.75, 2.0, 2.25, 2.5, 2.75];
+      const hydLRY = hydRockOpts[(idx * 3 + chapter + biomeIdx) % hydRockOpts.length];
+      const hydRRY = hydRockOpts[(idx * 5 + 2 + chapter + biomeIdx) % hydRockOpts.length];
       if (arch === 'hydraulicLift') {
         hydraulicResult = buildHydraulicLiftBridge({
           halfSpan,
-          liftHalfW: halfSpan >= 8 ? 3 : 2,
+          liftHalfW: halfSpan >= 8 ? ((idx + biomeIdx) % 2 === 0 ? 3 : 2) : halfSpan >= 7 ? 3 : 2,
           liftDrop: 1.35 + (offset % 2) * 0.35,
           cylinderMaxForce: cylForce,
           liftDuration: dur,
-          heavy: chapter >= 8,
+          heavy: progChapter >= 8,
+          leftRockY: hydLRY,
+          rightRockY: hydRRY,
         });
       } else if (arch === 'bascule') {
         hydraulicResult = buildBasculeBridge({
@@ -1713,8 +2150,9 @@ export function generateExtraLevels(): LevelDef[] {
           openAngleDeg: 18 + (offset % 3) * 4,
           cylinderMaxForce: cylForce,
           duration: dur,
-          heavy: chapter >= 8,
-          side: idx % 2 === 0 ? 'left' : 'right',
+          heavy: progChapter >= 8,
+          side: (idx + biomeIdx) % 2 === 0 ? 'left' : 'right',
+          oppRockY: hydLRY,
         });
       } else if (arch === 'doubleLift') {
         hydraulicResult = buildDoubleLiftBridge({
@@ -1747,13 +2185,13 @@ export function generateExtraLevels(): LevelDef[] {
 
     const solution = hydraulicResult ? hydraulicResult.solution : buildBlueprint(anchors, specs);
     const solutionCost = calculateBridgeCost(solution);
-    // Drastically tighter budget headroom as levels climb (1.28x in Ch0 -> 1.04x in Ch9 -> 1.03x on L100!)
+    // Drastically tighter budget headroom as levels climb (1.28x in Ch0 -> 1.04x in Ch9 -> 1.03x on Finales!)
     const headroom =
-      levelNum === 100
+      isBiomeFinale
         ? 1.03
         : isHydraulic
           ? 1.12
-          : [1.28, 1.22, 1.18, 1.14, 1.11, 1.09, 1.07, 1.06, 1.05, 1.04][chapter] ?? 1.04;
+          : [1.28, 1.22, 1.18, 1.14, 1.11, 1.09, 1.07, 1.06, 1.05, 1.04][progChapter] ?? 1.04;
     const budget = Math.ceil((solutionCost * headroom) / 100) * 100;
 
     // Spawn vehicles queued along left approach road with drastic progressive weight scaling
@@ -1782,6 +2220,9 @@ export function generateExtraLevels(): LevelDef[] {
     let skyMood = SKY_MOODS[(levelNum * 2 + chapter) % SKY_MOODS.length];
     if (levelNum === 100) {
       skyMood = 'storm';
+    } else if (isBiomeFinale) {
+      const targetMood: SkyMood = season === 'desert' ? 'dawn' : 'storm';
+      skyMood = targetMood === prevSkyMood ? 'golden' : targetMood;
     } else if (skyMood === prevSkyMood) {
       skyMood = SKY_MOODS[(SKY_MOODS.indexOf(skyMood) + 1) % SKY_MOODS.length];
     }
@@ -1799,14 +2240,14 @@ export function generateExtraLevels(): LevelDef[] {
       {
         kind: lmA,
         side: lmA === 'waterfall' || lmA === 'rockArch' || lmA === 'dam' ? 'center' : lmA === 'balloon' ? 'sky' : lmA === 'sunkenShip' || lmA === 'iceberg' ? 'water' : 'left',
-        offsetX: lmA === 'waterfall' ? (levelNum === 100 ? 4.0 : 0) : lmA === 'rockArch' || lmA === 'dam' || lmA === 'balloon' || lmA === 'sunkenShip' || lmA === 'iceberg' ? 0 : -3.4,
+        offsetX: lmA === 'waterfall' ? (isBiomeFinale ? 4.0 : 0) : lmA === 'rockArch' || lmA === 'dam' || lmA === 'balloon' || lmA === 'sunkenShip' || lmA === 'iceberg' ? 0 : -3.4,
         offsetY: lmA === 'waterfall' ? -0.4 : lmA === 'balloon' ? -0.4 : 0,
         scale: lmA === 'balloon' ? 0.8 : 0.92 + (idx % 3) * 0.08,
       },
       {
         kind: lmB,
         side: lmB === 'waterfall' || lmB === 'rockArch' || lmB === 'dam' ? 'center' : lmB === 'balloon' ? 'sky' : lmB === 'sunkenShip' || lmB === 'iceberg' ? 'water' : 'right',
-        offsetX: lmB === 'cabin' || lmB === 'castle' || lmB === 'lighthouse' ? 1.8 : lmB === 'sunkenShip' ? 2.4 : 0,
+        offsetX: lmB === 'cabin' || lmB === 'castle' || lmB === 'lighthouse' || lmB === 'pyramid' || lmB === 'temple' || lmB === 'mesa' || lmB === 'oasis' || lmB === 'solarTower' || lmB === 'stiltHut' || lmB === 'palmGrove' ? 2.2 : lmB === 'sunkenShip' ? 2.4 : 0,
         offsetY: lmB === 'waterfall' ? -1.8 : lmB === 'balloon' ? -0.6 : 0,
         scale: lmB === 'balloon' ? 0.72 : 0.9 + ((idx + 1) % 3) * 0.08,
       },
@@ -1828,29 +2269,29 @@ export function generateExtraLevels(): LevelDef[] {
       arch !== 'asymmetricTower' &&
       arch !== 'suspension' &&
       arch !== 'islandTower' &&
-      (!hasTowerAnchor || isElevArchetype || isDeepCanyon || levelNum === 100);
+      (!hasTowerAnchor || isElevArchetype || isDeepCanyon || isBiomeFinale);
 
     let specialPick = SPECIAL_ROTATION[(idx * 3 + Math.floor(idx / 4) + chapter) % SPECIAL_ROTATION.length];
     if (specialPick === 'slope' && !canSlope) specialPick = 'stars';
     if (specialPick === 'ice' && season !== 'winter') specialPick = 'clearance';
-    if (levelNum === 100) specialPick = 'wind';
+    if (isBiomeFinale) specialPick = 'wind';
 
     // Avoid repeating the exact same twist tag on consecutive levels
     const tentativeTag =
       specialPick === 'wind'
         ? (levelNum % 2 === 0 ? 'Rückenwind' : 'Gegenwind')
         : specialPick === 'clearance'
-          ? (season === 'winter' ? 'Fährpassage' : arch === 'steelHeavy' || chapter === 4 ? 'Frachtschiff' : offset % 3 === 0 ? 'Fährpassage' : 'Segelboot')
+          ? (season === 'winter' ? 'Fährpassage' : arch === 'steelHeavy' || progChapter === 4 ? 'Frachtschiff' : offset % 3 === 0 ? 'Fährpassage' : 'Segelboot')
           : specialPick === 'ruin'
             ? 'Ruine'
             : specialPick === 'slope'
               ? (levelNum % 2 === 0 ? 'Steigung' : 'Gefälle')
               : specialPick === 'gravity'
-                ? (chapter >= 5 ? 'Schwerfeld' : 'Aufwind')
+                ? (progChapter >= 5 ? 'Schwerfeld' : 'Aufwind')
                 : specialPick === 'ice'
                   ? 'Eisglätte'
                   : 'Sterne';
-    if (levelNum !== 100 && prevSpecialTag && tentativeTag.includes(prevSpecialTag)) {
+    if (!isBiomeFinale && prevSpecialTag && tentativeTag.includes(prevSpecialTag)) {
       specialPick = specialPick === 'stars' ? 'clearance' : specialPick === 'clearance' ? 'gravity' : 'stars';
     }
 
@@ -1943,7 +2384,7 @@ export function generateExtraLevels(): LevelDef[] {
     const maxSafeDelta = (preferred: number) => Math.round(Math.min(preferred, span * 0.23) * 100) / 100;
 
     // Progressive chapter height-delta curve: 0.7m (Ch0) -> 5.0m (Ch9)
-    const chapterElevBase = [0.75, 1.15, 1.6, 2.05, 2.5, 3.1, 3.4, 3.8, 4.3, 4.9][chapter] ?? 4.9;
+    const chapterElevBase = [0.75, 1.15, 1.6, 2.05, 2.5, 3.1, 3.4, 3.8, 4.3, 4.9][progChapter] ?? 4.9;
     const chapterElevSpread = (offset % 3) * 0.28 + (idx % 2 === 0 ? 0.15 : 0);
 
     if (isHydraulic && hydraulicResult) {
@@ -1952,7 +2393,7 @@ export function generateExtraLevels(): LevelDef[] {
         kind: 'hydraulic',
       };
       specialTag = archLabel;
-      if (chapter >= 8 && offset % 2 === 0) {
+      if (progChapter >= 8 && offset % 2 === 0) {
         waterConfig = {
           mode: 'lock',
           baseLevel: effectiveWaterLevel,
@@ -1993,7 +2434,7 @@ export function generateExtraLevels(): LevelDef[] {
       };
       specialTag = archLabel;
     } else if (arch === 'flood') {
-      const rise = 1.6 + (chapter >= 9 ? 0.5 : 0);
+      const rise = 1.6 + (progChapter >= 9 ? 0.5 : 0);
       waterConfig = {
         mode: offset % 2 === 0 ? 'flood' : 'lock',
         baseLevel: effectiveWaterLevel,
@@ -2002,26 +2443,42 @@ export function generateExtraLevels(): LevelDef[] {
         duration: 6.0,
         currentForce: 1.45,
         lockWalls: offset % 2 === 1 ? { leftX: -halfSpan + 1.0, rightX: halfSpan - 1.0 } : undefined,
-        label: offset % 2 === 0 ? 'Hochwasser' : 'Schleusenkammer',
+        label: offset % 2 === 0 ? (season === 'desert' ? 'Wadi-Flut' : season === 'jungle' ? 'Monsunflut' : 'Hochwasser') : 'Schleusenkammer',
       };
       specialBadge = {
         label: offset % 2 === 0 ? `Flut +${rise.toFixed(1).replace('.', ',')} m` : 'Schleusenbrücke',
         kind: offset % 2 === 0 ? 'flood' : 'lock',
       };
       specialTag = offset % 2 === 0 ? 'Flutgebiet' : 'Schleuse';
-    } else if (specialPick === 'wind' || levelNum === 100) {
+    } else if (specialPick === 'wind' || isBiomeFinale) {
       const dir = levelNum % 2 === 0 ? 1 : -1;
-      const strength = Math.min(4.8, 1.8 + chapter * 0.34);
+      const strength = Math.min(4.8, 1.8 + progChapter * 0.34);
       wind = {
         force: Math.round(dir * strength * 10) / 10,
-        gustAmp: 1.1 + chapter * 0.14,
-        gustPeriod: Math.max(2.0, 3.6 - chapter * 0.15),
-        label: strength >= 3.5 ? 'Orkanböen' : dir > 0 ? 'Rückenwind' : 'Gegenwind',
+        gustAmp: 1.1 + progChapter * 0.14,
+        gustPeriod: Math.max(2.0, 3.6 - progChapter * 0.15),
+        label:
+          season === 'desert' && strength >= 3.0
+            ? 'Samum-Böen'
+            : strength >= 3.5
+              ? 'Orkanböen'
+              : dir > 0
+                ? 'Rückenwind'
+                : 'Gegenwind',
       };
       landmarks.push({ kind: 'windsock', side: 'left', offsetX: 0.9, scale: 0.9 });
-      specialBadge = { label: levelNum === 100 ? 'Finale · Orkan' : wind.label, kind: 'wind' };
+      specialBadge = {
+        label: isBiomeFinale
+          ? levelNum === 200
+            ? 'Wüsten-Finale · Samum'
+            : levelNum === 300
+              ? 'Dschungel-Finale · Monsun'
+              : 'Finale · Orkan'
+          : wind.label,
+        kind: 'wind',
+      };
       specialTag = wind.label;
-      if (levelNum === 100) {
+      if (isBiomeFinale) {
         // Grand Finale: dramatic multi-elevation mega-viaduct + flood + wind + heavy gravity!
         applyElevationShift(1.5, -1.7, 'splitHeight');
         gravityScale = 1.12;
@@ -2032,14 +2489,19 @@ export function generateExtraLevels(): LevelDef[] {
           startTime: 0.5,
           duration: 8.5,
           currentForce: 1.8,
-          label: 'Jahrhundertflut',
+          label:
+            levelNum === 200
+              ? 'Wadi-Sturzflut'
+              : levelNum === 300
+                ? 'Monsun-Jahrhundertflut'
+                : 'Jahrhundertflut',
         };
       }
     } else if (specialPick === 'clearance') {
       const kind: ClearanceZone['kind'] =
         season === 'winter'
           ? 'ferry'
-          : arch === 'steelHeavy' || chapter === 4
+          : arch === 'steelHeavy' || progChapter === 4
             ? 'ship'
             : offset % 3 === 0
               ? 'ferry'
@@ -2068,8 +2530,8 @@ export function generateExtraLevels(): LevelDef[] {
       };
       specialTag = goUp ? 'Steigung' : 'Gefälle';
     } else if (specialPick === 'gravity') {
-      if (chapter >= 5) {
-        gravityScale = Math.round((1.08 + (chapter - 5) * 0.02) * 100) / 100;
+      if (progChapter >= 5) {
+        gravityScale = Math.round((1.08 + (progChapter - 5) * 0.02) * 100) / 100;
         specialBadge = { label: `Schwerfeld (${gravityScale.toFixed(2).replace('.', ',')}g)`, kind: 'gravity' };
         specialTag = 'Schwerfeld';
       } else {
@@ -2090,8 +2552,8 @@ export function generateExtraLevels(): LevelDef[] {
 
     // Progressive ambient elevation variation on eligible non-elevation, non-hydraulic levels
     // so height differences visibly grow across the ENTIRE campaign (not only in Chapter 5!)
-    if (!elevation && canSlope && levelNum !== 100 && !isHydraulic) {
-      const shouldAddRelief = isDeepCanyon || (chapter >= 1 && (idx + chapter) % 2 === 0);
+    if (!elevation && canSlope && !isBiomeFinale && !isHydraulic) {
+      const shouldAddRelief = isDeepCanyon || (progChapter >= 1 && (idx + chapter) % 2 === 0);
       if (shouldAddRelief) {
         const mag = maxSafeDelta(
           isDeepCanyon
@@ -2127,17 +2589,17 @@ export function generateExtraLevels(): LevelDef[] {
       isHydraulic ||
       isElevArchetype ||
       isDeepCanyon ||
-      levelNum === 100 ||
-      (chapter >= 2 && idx % 3 !== 1);
+      isBiomeFinale ||
+      (progChapter >= 2 && idx % 3 !== 1);
     if (wantStars) {
       const starCount =
-        levelNum === 100
+        isBiomeFinale
           ? 3
           : specialPick === 'stars'
             ? span >= 16
               ? 3
               : 2
-            : chapter >= 7 || isDeepCanyon
+            : progChapter >= 7 || isDeepCanyon
               ? 2
               : 1 + (offset % 2);
       bonusStars = generateCreativeBonusStars({
@@ -2146,7 +2608,7 @@ export function generateExtraLevels(): LevelDef[] {
         rightY: rightBaseY,
         waterLevel: waterConfig ? Math.min(effectiveWaterLevel, waterConfig.targetLevel) : effectiveWaterLevel,
         towerTopY: towerTopY + Math.min(leftBaseY, rightBaseY),
-        chapter,
+        chapter: progChapter,
         seed: levelNum * 17 + chapter * 7,
         count: starCount,
         isHydraulic,
@@ -2173,11 +2635,11 @@ export function generateExtraLevels(): LevelDef[] {
     if (isHydraulic && preplacedHydraulics) {
       hydraulicEnabled = true;
       hydraulicRequired = true;
-      if (arch === 'swing' || (arch === 'doubleLift' && chapter >= 8 && idx % 2 === 1)) {
+      if (arch === 'swing' || (arch === 'doubleLift' && progChapter >= 8 && idx % 2 === 1)) {
         hydraulicMode = 'puzzle';
         hydraulicPlacementAllowed = false;
         maxHydraulicCylinders = 0;
-      } else if (chapter >= 7 && idx % 2 === 0) {
+      } else if (progChapter >= 7 && idx % 2 === 0) {
         hydraulicMode = 'required';
         hydraulicPlacementAllowed = true;
         maxHydraulicCylinders = 1;
@@ -2186,13 +2648,13 @@ export function generateExtraLevels(): LevelDef[] {
         hydraulicPlacementAllowed = false;
         maxHydraulicCylinders = 0;
       }
-    } else if (levelNum === 100) {
+    } else if (isBiomeFinale) {
       hydraulicMode = 'limited';
       hydraulicEnabled = true;
       hydraulicRequired = false;
       hydraulicPlacementAllowed = true;
       maxHydraulicCylinders = 2;
-    } else if (chapter <= 1) {
+    } else if (progChapter <= 1) {
       hydraulicMode = 'disabled';
       hydraulicEnabled = false;
       hydraulicRequired = false;
@@ -2200,13 +2662,13 @@ export function generateExtraLevels(): LevelDef[] {
       maxHydraulicCylinders = 0;
     } else if (
       arch !== 'woodChallenge' &&
-      (idx % 5 === 3 || (chapter >= 7 && idx % 6 === 0))
+      (idx % 5 === 3 || (progChapter >= 7 && idx % 6 === 0))
     ) {
       hydraulicMode = 'limited';
       hydraulicEnabled = true;
       hydraulicRequired = false;
       hydraulicPlacementAllowed = true;
-      maxHydraulicCylinders = chapter < 6 ? 1 : 2;
+      maxHydraulicCylinders = progChapter < 6 ? 1 : 2;
     } else if (
       arch !== 'woodChallenge' &&
       (idx % 3 === 1 ||
@@ -2236,7 +2698,7 @@ export function generateExtraLevels(): LevelDef[] {
       let starterPattern: StarterPattern =
         specialPick === 'ruin'
           ? 'ruinAbutments'
-          : levelNum === 100
+          : isBiomeFinale
             ? 'pierStruts'
             : STARTER_PATTERNS[(idx * 3 + offset) % STARTER_PATTERNS.length];
 
@@ -2311,7 +2773,7 @@ export function generateExtraLevels(): LevelDef[] {
       name: EXTRA_NAMES[idx - 6] ?? `Bauabschnitt ${levelNum}`,
       subtitle: `${span} m · ${totalTons} t${elevTag} · ${mountTag || archLabel} · ${specialTag}`,
       archetype: arch,
-      difficulty: Math.min(10, chapter + 1),
+      difficulty: Math.min(10, progChapter + 1),
       taskDescription: hint,
       budget: finalBudget,
       availableMaterials,
@@ -2353,7 +2815,7 @@ export function generateExtraLevels(): LevelDef[] {
 
     // Apply structured dynamic difficulty tier while respecting smooth progression
     const metrics = computeLevelDifficultyMetrics(draftLevel);
-    draftLevel.difficulty = Math.max(1, Math.min(10, Math.round(metrics.tier * 0.6 + (chapter + 1) * 0.4)));
+    draftLevel.difficulty = Math.max(1, Math.min(10, Math.round(metrics.tier * 0.6 + (progChapter + 1) * 0.4)));
     levels.push(draftLevel);
   }
 
