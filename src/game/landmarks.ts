@@ -1129,7 +1129,7 @@ export function drawBonusStars(
     if (st.collected) continue;
     const tRoad = Math.max(0, Math.min(1, (st.x - level.bounds.minX) / spanX));
     const roadY = leftY + (rightY - leftY) * tRoad;
-    const isOffRoad = Math.abs(st.y - roadY) >= 1.65;
+    const isOffRoad = Math.abs(st.y - roadY) >= 1.15;
     const bob = Math.sin(time * 3.2 + i * 1.4) * 0.14;
     const pulse = 1 + Math.sin(time * 4.5 + i) * 0.08;
 

@@ -1,4 +1,5 @@
 import { MATERIALS } from './materials';
+import { getLevelHydraulicPolicy, getPreplacedHydraulics } from './rules';
 import {
   BlueprintData,
   DynamicWaterConfig,
@@ -356,11 +357,23 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     }
   }
 
-  // Initialize real hydraulic actuators from BOTH level definitions and player blueprint (dedup by id)
+  // Initialize real hydraulic actuators while strictly enforcing the level's hydraulic policy
+  const hydPolicy = getLevelHydraulicPolicy(level);
   const hydraulics: SimHydraulic[] = [];
   const seenHydIds = new Set<string>();
-  const combinedHydDefs = [...(level.hydraulics ?? []), ...(blueprint.hydraulics ?? [])];
-  for (const hDef of combinedHydDefs) {
+  const levelFixedDefs = hydPolicy.enabled ? getPreplacedHydraulics(level) : [];
+  const levelFixedIds = new Set(levelFixedDefs.map((h) => h.id));
+  const allowedDefs = [...levelFixedDefs];
+  if (hydPolicy.enabled && hydPolicy.placementAllowed) {
+    let playerCount = 0;
+    for (const bh of blueprint.hydraulics ?? []) {
+      if (levelFixedIds.has(bh.id) || bh.locked) continue;
+      if (hydPolicy.maxCylinders !== null && playerCount >= hydPolicy.maxCylinders) break;
+      allowedDefs.push(bh);
+      playerCount++;
+    }
+  }
+  for (const hDef of allowedDefs) {
     if (seenHydIds.has(hDef.id)) continue;
     seenHydIds.add(hDef.id);
     const aIndex = idToIndex.get(hDef.anchorId);

@@ -1038,6 +1038,11 @@ const FINAL_LEVELS: LevelDef[] = LEVELS.map((lvl, idx) => {
     levelNumber: idx + 1,
     goalY,
     vehicles,
+    hydraulicMode: lvl.hydraulicMode ?? 'disabled',
+    hydraulicEnabled: lvl.hydraulicEnabled ?? false,
+    hydraulicRequired: lvl.hydraulicRequired ?? false,
+    hydraulicPlacementAllowed: lvl.hydraulicPlacementAllowed ?? false,
+    maxHydraulicCylinders: lvl.maxHydraulicCylinders ?? 0,
   };
 });
 

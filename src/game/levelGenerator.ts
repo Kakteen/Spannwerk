@@ -19,6 +19,8 @@ import {
   CliffPolygon,
   DynamicWaterConfig,
   getLevelSeason,
+  HydraulicActuatorDef,
+  HydraulicMode,
   LandmarkKind,
   LevelDef,
   LevelElevation,
@@ -2152,12 +2154,83 @@ export function generateExtraLevels(): LevelDef[] {
       });
     }
 
+    // Lock pre-placed actuators on hydraulic bridges and include them in starterBlueprint
+    const preplacedHydraulics: HydraulicActuatorDef[] | undefined =
+      isHydraulic && hydraulicResult?.hydraulics && hydraulicResult.hydraulics.length > 0
+        ? hydraulicResult.hydraulics.map((h) => ({ ...h, locked: true }))
+        : undefined;
+
+    // Assign strategic hydraulic policy across the campaign:
+    // - Early chapters (1-2): classic pure bridges ('disabled'), rare optional showcase
+    // - Mid chapters: mix of 'disabled', 'optional', 'limited' (max 1-2) and 'preplaced'
+    // - Late chapters: combined 'preplaced', 'required' (+1 extra cylinder), 'puzzle', 'limited', 'optional'
+    let hydraulicMode: HydraulicMode = 'disabled';
+    let hydraulicEnabled = false;
+    let hydraulicRequired = false;
+    let hydraulicPlacementAllowed = false;
+    let maxHydraulicCylinders = 0;
+
+    if (isHydraulic && preplacedHydraulics) {
+      hydraulicEnabled = true;
+      hydraulicRequired = true;
+      if (arch === 'swing' || (arch === 'doubleLift' && chapter >= 8 && idx % 2 === 1)) {
+        hydraulicMode = 'puzzle';
+        hydraulicPlacementAllowed = false;
+        maxHydraulicCylinders = 0;
+      } else if (chapter >= 7 && idx % 2 === 0) {
+        hydraulicMode = 'required';
+        hydraulicPlacementAllowed = true;
+        maxHydraulicCylinders = 1;
+      } else {
+        hydraulicMode = 'preplaced';
+        hydraulicPlacementAllowed = false;
+        maxHydraulicCylinders = 0;
+      }
+    } else if (levelNum === 100) {
+      hydraulicMode = 'limited';
+      hydraulicEnabled = true;
+      hydraulicRequired = false;
+      hydraulicPlacementAllowed = true;
+      maxHydraulicCylinders = 2;
+    } else if (chapter <= 1) {
+      hydraulicMode = 'disabled';
+      hydraulicEnabled = false;
+      hydraulicRequired = false;
+      hydraulicPlacementAllowed = false;
+      maxHydraulicCylinders = 0;
+    } else if (
+      arch !== 'woodChallenge' &&
+      (idx % 5 === 3 || (chapter >= 7 && idx % 6 === 0))
+    ) {
+      hydraulicMode = 'limited';
+      hydraulicEnabled = true;
+      hydraulicRequired = false;
+      hydraulicPlacementAllowed = true;
+      maxHydraulicCylinders = chapter < 6 ? 1 : 2;
+    } else if (
+      arch !== 'woodChallenge' &&
+      (idx % 3 === 1 ||
+        arch === 'pier' ||
+        arch === 'twinPier' ||
+        arch === 'uphill' ||
+        arch === 'downhill' ||
+        arch === 'splitHeight' ||
+        arch === 'deepValley')
+    ) {
+      hydraulicMode = 'optional';
+      hydraulicEnabled = true;
+      hydraulicRequired = false;
+      hydraulicPlacementAllowed = true;
+      maxHydraulicCylinders = 2;
+    }
+
     // For hydraulic bridges, preserve the full working hydraulic assembly in starterBlueprint so players
     // can immediately test or reinforce the movable mechanism without missing nodes!
     if (isHydraulic && hydraulicResult) {
       starterBlueprint = {
         nodes: solution.nodes.map((n) => ({ ...n })),
         members: solution.members.map((m) => ({ ...m, locked: Boolean(m.movable) })),
+        ...(preplacedHydraulics ? { hydraulics: preplacedHydraulics.map((h) => ({ ...h })) } : {}),
       };
     } else {
       let starterPattern: StarterPattern =
@@ -2266,7 +2339,13 @@ export function generateExtraLevels(): LevelDef[] {
       skyMood,
       waterDecor,
       bonusStars,
-      hydraulics: hydraulicResult?.hydraulics,
+      hydraulics: preplacedHydraulics,
+      preplacedHydraulics,
+      hydraulicMode,
+      hydraulicEnabled,
+      hydraulicRequired,
+      hydraulicPlacementAllowed,
+      maxHydraulicCylinders,
       pivots: hydraulicResult?.pivots,
       movableDecks: hydraulicResult?.movableDecks,
       waterConfig,

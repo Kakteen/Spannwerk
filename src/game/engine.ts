@@ -22,12 +22,17 @@ import { Camera, PreviewState, renderFrame, screenToWorld } from './renderer';
 import {
   calculateBridgeCost,
   calculateStarRating,
+  canPlaceHydraulic,
   clampToBuildBounds,
   cloneBlueprint,
+  countPlayerHydraulics,
   findHydraulicAt,
   findMemberAt,
   findSnapNode,
+  getLevelHydraulicPolicy,
+  getPreplacedHydraulics,
   pruneOrphanNodes,
+  sanitizeBlueprintHydraulics,
   snapToGrid,
   validateHydraulic,
   validateMember,
@@ -248,6 +253,8 @@ export class BridgeGameEngine {
       };
     }
 
+    this.blueprint = sanitizeBlueprintHydraulics(lvl, this.blueprint);
+
     this.undoStack = [];
     this.redoStack = [];
     this.sim = null;
@@ -260,8 +267,14 @@ export class BridgeGameEngine {
     this.dragStartNode = null;
     this.movingNodeId = null;
 
-    // Ensure active tool is available in this level (hydraulic tools always allowed)
+    // Ensure active tool is available and permitted by this level's hydraulic policy
+    const hydAllowed = canPlaceHydraulic(lvl, this.blueprint).ok;
     if (
+      (this.activeTool === 'hydraulic' || this.activeTool === 'hydraulicSupport') &&
+      !hydAllowed
+    ) {
+      this.activeTool = lvl.availableMaterials[0];
+    } else if (
       this.activeTool !== 'erase' &&
       this.activeTool !== 'move' &&
       this.activeTool !== 'hydraulic' &&
@@ -353,11 +366,13 @@ export class BridgeGameEngine {
   }
 
   public setTool(tool: ToolType) {
-    if (
+    if (tool === 'hydraulic' || tool === 'hydraulicSupport') {
+      if (!canPlaceHydraulic(this.level, this.blueprint).ok) {
+        return;
+      }
+    } else if (
       tool !== 'erase' &&
       tool !== 'move' &&
-      tool !== 'hydraulic' &&
-      tool !== 'hydraulicSupport' &&
       !this.level.availableMaterials.includes(tool)
     ) {
       return;
@@ -590,6 +605,8 @@ export class BridgeGameEngine {
     end: { id?: string; pos: Vec2 },
     tool: HydraulicToolType
   ) {
+    const allowance = canPlaceHydraulic(this.level, this.blueprint);
+    if (!allowance.ok) return false;
     const existing = this.blueprint.hydraulics ?? [];
     const validation = validateHydraulic(start.pos, end.pos, tool, existing, start.id, end.id);
     if (!validation.ok) return false;
@@ -637,6 +654,9 @@ export class BridgeGameEngine {
       },
     ];
     this.blueprint = { ...this.blueprint, hydraulics: nextHydraulics };
+    if (!canPlaceHydraulic(this.level, this.blueprint).ok) {
+      this.activeTool = this.level.availableMaterials[0];
+    }
     this.saveCurrentBlueprint();
 
     const midX = (start.pos.x + end.pos.x) * 0.5;
@@ -649,7 +669,11 @@ export class BridgeGameEngine {
 
   private deleteMemberAt(worldPos: Vec2): boolean {
     const hitHyd = findHydraulicAt(worldPos, this.blueprint, 0.36);
-    if (hitHyd && !hitHyd.locked) {
+    if (hitHyd) {
+      const fixedIds = new Set(getPreplacedHydraulics(this.level).map((h) => h.id));
+      if (hitHyd.locked || fixedIds.has(hitHyd.id)) {
+        return false;
+      }
       this.pushUndo();
       const nextHyd = (this.blueprint.hydraulics ?? []).filter((h) => h.id !== hitHyd.id);
       this.blueprint = pruneOrphanNodes({
@@ -982,6 +1006,7 @@ export class BridgeGameEngine {
     }
     const endSnapped = this.getSnappedBuildPoint(this.pointerWorld, this.dragStartNode.id);
     if (this.activeTool === 'hydraulic' || this.activeTool === 'hydraulicSupport') {
+      const allowance = canPlaceHydraulic(this.level, this.blueprint);
       const v = validateHydraulic(
         this.dragStartNode.pos,
         endSnapped.pos,
@@ -994,10 +1019,10 @@ export class BridgeGameEngine {
         startPos: this.dragStartNode.pos,
         endPos: endSnapped.pos,
         material: this.activeTool,
-        valid: v.ok,
+        valid: allowance.ok && v.ok,
         length: v.length,
         cost: v.cost,
-        reason: v.reason,
+        reason: allowance.ok ? v.reason : allowance.reason,
       };
     }
     const v = validateMember(
@@ -1194,7 +1219,16 @@ export class BridgeGameEngine {
     const baseWater = lvl.waterConfig?.baseLevel ?? lvl.waterLevel;
     const waterRiseMeters = baseWater - liveWater; // positive = water has risen upward
 
-    const hydDefsCombined = [...(lvl.hydraulics ?? []), ...(this.blueprint.hydraulics ?? [])];
+    const hydPolicy = getLevelHydraulicPolicy(lvl);
+    const fixedHydDefs = hydPolicy.enabled ? getPreplacedHydraulics(lvl) : [];
+    const seenHydIds = new Set(fixedHydDefs.map((h) => h.id));
+    const hydDefsCombined = [
+      ...fixedHydDefs,
+      ...(hydPolicy.enabled && hydPolicy.placementAllowed
+        ? (this.blueprint.hydraulics ?? []).filter((h) => !seenHydIds.has(h.id))
+        : []),
+    ];
+    const placedHydraulicCount = countPlayerHydraulics(this.blueprint);
     const hydStates = this.sim?.hydraulics ?? [];
     const hydCount = hydStates.length > 0 ? hydStates.length : hydDefsCombined.length;
     const hydPos = hydStates.length > 0 ? this.sim!.hydraulicPositionAvg : 0;
@@ -1285,6 +1319,14 @@ export class BridgeGameEngine {
       waterMode: lvl.waterConfig?.mode,
       waterRiseMeters,
       hydraulicCount: hydCount,
+      hydraulicMode: hydPolicy.mode,
+      hydraulicEnabled: hydPolicy.enabled,
+      hydraulicRequired: hydPolicy.required,
+      hydraulicPlacementAllowed: hydPolicy.placementAllowed,
+      maxHydraulicCylinders: hydPolicy.maxCylinders,
+      placedHydraulicCount,
+      preplacedHydraulicCount: hydPolicy.preplacedCount,
+      hydraulicModeLabel: hydPolicy.shortLabel,
       hydraulicPosition: hydPos,
       hydraulicLoad: hydLoad,
       hydraulicPhase: hydPhase,

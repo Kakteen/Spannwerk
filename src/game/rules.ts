@@ -2,6 +2,7 @@ import { HYDRAULIC_SPECS, MATERIALS } from './materials';
 import {
   BlueprintData,
   HydraulicActuatorDef,
+  HydraulicMode,
   HydraulicToolType,
   LevelDef,
   MaterialType,
@@ -86,7 +87,206 @@ export interface MemberValidation {
   ok: boolean;
   length: number;
   cost: number;
-  reason?: 'too-short' | 'too-long' | 'duplicate' | 'same-node';
+  reason?:
+    | 'too-short'
+    | 'too-long'
+    | 'duplicate'
+    | 'same-node'
+    | 'disabled'
+    | 'placement-locked'
+    | 'limit-reached';
+}
+
+export interface HydraulicLevelPolicy {
+  mode: HydraulicMode;
+  enabled: boolean;
+  required: boolean;
+  placementAllowed: boolean;
+  /** Max player-placed unlocked hydraulics; null means unlimited */
+  maxCylinders: number | null;
+  preplacedCount: number;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export function getPreplacedHydraulics(level: LevelDef): HydraulicActuatorDef[] {
+  const result: HydraulicActuatorDef[] = [];
+  const seen = new Set<string>();
+  const source = [
+    ...(level.hydraulics ?? []),
+    ...(level.preplacedHydraulics ?? []),
+  ];
+  for (const h of source) {
+    if (seen.has(h.id)) continue;
+    seen.add(h.id);
+    result.push({ ...h, locked: true });
+  }
+  return result;
+}
+
+export function getLevelHydraulicPolicy(level: LevelDef): HydraulicLevelPolicy {
+  const preplaced = getPreplacedHydraulics(level);
+  let mode: HydraulicMode;
+  if (level.hydraulicMode) {
+    mode = level.hydraulicMode;
+  } else if (level.hydraulicEnabled === false) {
+    mode = 'disabled';
+  } else if (preplaced.length > 0) {
+    mode = level.hydraulicRequired ? 'required' : 'preplaced';
+  } else {
+    mode = 'disabled';
+  }
+
+  const enabled = mode !== 'disabled' && level.hydraulicEnabled !== false;
+  const required = enabled
+    ? (level.hydraulicRequired ?? (mode === 'required' || mode === 'preplaced' || mode === 'puzzle'))
+    : false;
+  const placementAllowed = enabled
+    ? (level.hydraulicPlacementAllowed ?? (mode === 'optional' || mode === 'limited' || mode === 'required'))
+    : false;
+
+  let maxCylinders: number | null;
+  if (!enabled || !placementAllowed) {
+    maxCylinders = 0;
+  } else if (level.maxHydraulicCylinders !== undefined) {
+    maxCylinders = Math.max(0, level.maxHydraulicCylinders);
+  } else if (mode === 'limited') {
+    maxCylinders = 1;
+  } else {
+    maxCylinders = null;
+  }
+
+  let label = 'Ohne Hydraulik';
+  let shortLabel = 'Ohne Hydr.';
+  let description = 'In diesem Level ist keine Hydraulik erlaubt.';
+  if (enabled) {
+    switch (mode) {
+      case 'required':
+        label = 'Hydraulik-Pflicht';
+        shortLabel = 'Pflicht';
+        description =
+          placementAllowed && maxCylinders !== null && maxCylinders > 0
+            ? `Hydraulik erforderlich · max. ${maxCylinders} eigene`
+            : 'Ohne Hydraulik nicht lösbar.';
+        break;
+      case 'preplaced':
+        label = 'Hydraulik-Vorgabe';
+        shortLabel = 'Vorgabe';
+        description = `${preplaced.length} feste Hydraulik-Bauteile vorgegeben.`;
+        break;
+      case 'limited':
+        label = `Hydraulik-Limit (${maxCylinders ?? '∞'})`;
+        shortLabel = `Limit ${maxCylinders ?? '∞'}`;
+        description =
+          maxCylinders !== null
+            ? `Maximal ${maxCylinders} eigene Hydraulik-Bauteile.`
+            : 'Begrenzte Hydraulik verfügbar.';
+        break;
+      case 'optional':
+        label = 'Hydraulik optional';
+        shortLabel = 'Optional';
+        description = 'Auch klassisch ohne Hydraulik lösbar.';
+        break;
+      case 'puzzle':
+        label = 'Hydraulik-Rätsel';
+        shortLabel = 'Rätsel';
+        description = 'Feste Hydraulik richtig steuern und timen.';
+        break;
+      default:
+        break;
+    }
+  }
+
+  return {
+    mode,
+    enabled,
+    required,
+    placementAllowed,
+    maxCylinders,
+    preplacedCount: preplaced.length,
+    label,
+    shortLabel,
+    description,
+  };
+}
+
+export function countPlayerHydraulics(blueprint: BlueprintData): number {
+  return (blueprint.hydraulics ?? []).filter((h) => !h.locked).length;
+}
+
+export function canPlaceHydraulic(
+  level: LevelDef,
+  blueprint: BlueprintData
+): {
+  ok: boolean;
+  remaining: number | null;
+  reason?: 'disabled' | 'placement-locked' | 'limit-reached';
+} {
+  const policy = getLevelHydraulicPolicy(level);
+  if (!policy.enabled) {
+    return { ok: false, remaining: 0, reason: 'disabled' };
+  }
+  if (!policy.placementAllowed) {
+    return { ok: false, remaining: 0, reason: 'placement-locked' };
+  }
+  if (policy.maxCylinders === null) {
+    return { ok: true, remaining: null };
+  }
+  const fixedIds = new Set(getPreplacedHydraulics(level).map((h) => h.id));
+  const placed = (blueprint.hydraulics ?? []).filter(
+    (h) => !h.locked && !fixedIds.has(h.id)
+  ).length;
+  const remaining = Math.max(0, policy.maxCylinders - placed);
+  if (remaining <= 0) {
+    return { ok: false, remaining: 0, reason: 'limit-reached' };
+  }
+  return { ok: true, remaining };
+}
+
+export function sanitizeBlueprintHydraulics(
+  level: LevelDef,
+  blueprint: BlueprintData
+): BlueprintData {
+  const policy = getLevelHydraulicPolicy(level);
+  const nodeIds = new Set(blueprint.nodes.map((n) => n.id));
+  const nextNodes = blueprint.nodes.map((n) => ({ ...n }));
+
+  if (!policy.enabled) {
+    return {
+      nodes: nextNodes,
+      members: blueprint.members.map((m) => ({ ...m })),
+    };
+  }
+
+  const fixedList = getPreplacedHydraulics(level);
+  const fixedIds = new Set(fixedList.map((h) => h.id));
+  const kept: HydraulicActuatorDef[] = [];
+
+  // Always preserve locked pre-placed hydraulics whose endpoints exist (or can be pulled from starter/anchors)
+  for (const fh of fixedList) {
+    if (nodeIds.has(fh.anchorId) && nodeIds.has(fh.targetId)) {
+      kept.push({ ...fh, locked: true });
+    }
+  }
+
+  if (policy.placementAllowed) {
+    let playerCount = 0;
+    const limit = policy.maxCylinders;
+    for (const h of blueprint.hydraulics ?? []) {
+      if (h.locked || fixedIds.has(h.id)) continue;
+      if (!nodeIds.has(h.anchorId) || !nodeIds.has(h.targetId)) continue;
+      if (limit !== null && playerCount >= limit) continue;
+      kept.push({ ...h, locked: false });
+      playerCount++;
+    }
+  }
+
+  return {
+    nodes: nextNodes,
+    members: blueprint.members.map((m) => ({ ...m })),
+    ...(kept.length > 0 ? { hydraulics: kept } : {}),
+  };
 }
 
 export function validateMember(

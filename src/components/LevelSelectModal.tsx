@@ -1,8 +1,19 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Star, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cog, Star, X } from 'lucide-react';
 import { LEVEL_CHAPTERS, LEVELS } from '../game/levels';
-import { formatCurrency } from '../game/rules';
-import { getLevelSeason, LevelProgress, SEASONS } from '../game/types';
+import { formatCurrency, getLevelHydraulicPolicy } from '../game/rules';
+import { getLevelSeason, HydraulicMode, LevelProgress, SEASONS } from '../game/types';
+
+type HydFilter = 'all' | 'with' | 'without' | 'constrained';
+
+const HYD_BADGE_CLASS: Record<HydraulicMode, string> = {
+  disabled: 'bg-[#1e3a52]/7 text-[#5c7388]',
+  optional: 'bg-[#0f766e]/10 text-[#0f766e]',
+  limited: 'bg-[#0d9488]/12 text-[#0f766e]',
+  preplaced: 'bg-[#0369a1]/12 text-[#0369a1]',
+  required: 'bg-[#d97706]/14 text-[#b45309]',
+  puzzle: 'bg-[#7c3aed]/12 text-[#6d28d9]',
+};
 
 interface LevelSelectModalProps {
   currentIndex: number;
@@ -21,21 +32,40 @@ export function LevelSelectModal({
   const [chapterIdx, setChapterIdx] = useState(
     Math.max(0, Math.min(LEVEL_CHAPTERS.length - 1, initialChapter))
   );
+  const [hydFilter, setHydFilter] = useState<HydFilter>('all');
 
   const chapter = LEVEL_CHAPTERS[chapterIdx];
 
   const stats = useMemo(() => {
     let completed = 0;
     let stars = 0;
+    let hydCount = 0;
     for (const lvl of LEVELS) {
       const p = progress[lvl.id];
       if (p?.completed) completed++;
       if (p?.stars) stars += p.stars;
+      if (getLevelHydraulicPolicy(lvl).enabled) hydCount++;
     }
-    return { completed, stars, totalLevels: LEVELS.length, maxStars: LEVELS.length * 3 };
+    return {
+      completed,
+      stars,
+      hydCount,
+      totalLevels: LEVELS.length,
+      maxStars: LEVELS.length * 3,
+    };
   }, [progress]);
 
-  const chapterLevels = LEVELS.slice(chapter.startIndex, chapter.endIndex + 1);
+  const visibleLevels = useMemo(() => {
+    if (hydFilter === 'all') {
+      return LEVELS.slice(chapter.startIndex, chapter.endIndex + 1);
+    }
+    return LEVELS.filter((lvl) => {
+      const pol = getLevelHydraulicPolicy(lvl);
+      if (hydFilter === 'with') return pol.enabled;
+      if (hydFilter === 'without') return !pol.enabled;
+      return pol.mode === 'limited' || pol.mode === 'preplaced' || pol.mode === 'required' || pol.mode === 'puzzle';
+    });
+  }, [chapter.endIndex, chapter.startIndex, hydFilter]);
 
   return (
     <div
@@ -95,54 +125,93 @@ export function LevelSelectModal({
           })}
         </div>
 
-        {/* Active Chapter Heading & Prev/Next buttons */}
-        <div className="flex items-center justify-between gap-3 mt-3.5 mb-2.5 shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#5c7388] tabular-nums">
-              <span>
-                Kapitel {chapter.index + 1} von {LEVEL_CHAPTERS.length} · Level {chapter.startIndex + 1}–{chapter.endIndex + 1}
-              </span>
-              <span
-                className="font-semibold px-1.5 py-0.5 rounded text-[10px]"
-                style={{
-                  color: SEASONS[getLevelSeason(chapter.startIndex)].accentColor,
-                  backgroundColor: SEASONS[getLevelSeason(chapter.startIndex)].badgeBg,
-                }}
+        {/* Hydraulic Availability Filter Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['all', `Alle (${LEVELS.length})`],
+                ['with', `Mit Hydraulik (${stats.hydCount})`],
+                ['constrained', 'Limit & Vorgabe'],
+                ['without', `Ohne Hydraulik (${LEVELS.length - stats.hydCount})`],
+              ] as Array<[HydFilter, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setHydFilter(key)}
+                className={`hud-btn cursor-pointer px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                  hydFilter === key
+                    ? 'bg-[#163047] text-white border-[#163047]'
+                    : 'bg-white/70 text-[#334d63] border-[#1e3a52]/14 hover:bg-white'
+                }`}
               >
-                {SEASONS[getLevelSeason(chapter.startIndex)].name}
-              </span>
-            </div>
-            <h3 className="font-display text-lg font-semibold text-[#142d42] truncate">
-              {chapter.name}
-            </h3>
+                {label}
+              </button>
+            ))}
           </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              disabled={chapterIdx === 0}
-              onClick={() => setChapterIdx((c) => Math.max(0, c - 1))}
-              aria-label="Vorheriges Kapitel"
-              className="hud-btn cursor-pointer p-1.5 rounded-lg border border-[#1e3a52]/15 bg-white/80 hover:bg-white text-[#163047] disabled:opacity-30 disabled:cursor-default"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={chapterIdx === LEVEL_CHAPTERS.length - 1}
-              onClick={() => setChapterIdx((c) => Math.min(LEVEL_CHAPTERS.length - 1, c + 1))}
-              aria-label="Nächstes Kapitel"
-              className="hud-btn cursor-pointer p-1.5 rounded-lg border border-[#1e3a52]/15 bg-white/80 hover:bg-white text-[#163047] disabled:opacity-30 disabled:cursor-default"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
+          {hydFilter !== 'all' && (
+            <span className="text-[11px] font-medium text-[#5c7388] tabular-nums">
+              {visibleLevels.length} Treffer
+            </span>
+          )}
         </div>
 
-        {/* 10 Level Grid for selected chapter */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-2.5 overflow-y-auto pr-1 min-h-0">
-          {chapterLevels.map((lvl) => {
+        {/* Active Chapter Heading & Prev/Next buttons */}
+        {hydFilter === 'all' && (
+          <div className="flex items-center justify-between gap-3 mt-3.5 mb-2.5 shrink-0">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#5c7388] tabular-nums">
+                <span>
+                  Kapitel {chapter.index + 1} von {LEVEL_CHAPTERS.length} · Level {chapter.startIndex + 1}–{chapter.endIndex + 1}
+                </span>
+                <span
+                  className="font-semibold px-1.5 py-0.5 rounded text-[10px]"
+                  style={{
+                    color: SEASONS[getLevelSeason(chapter.startIndex)].accentColor,
+                    backgroundColor: SEASONS[getLevelSeason(chapter.startIndex)].badgeBg,
+                  }}
+                >
+                  {SEASONS[getLevelSeason(chapter.startIndex)].name}
+                </span>
+              </div>
+              <h3 className="font-display text-lg font-semibold text-[#142d42] truncate">
+                {chapter.name}
+              </h3>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={chapterIdx === 0}
+                onClick={() => setChapterIdx((c) => Math.max(0, c - 1))}
+                aria-label="Vorheriges Kapitel"
+                className="hud-btn cursor-pointer p-1.5 rounded-lg border border-[#1e3a52]/15 bg-white/80 hover:bg-white text-[#163047] disabled:opacity-30 disabled:cursor-default"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={chapterIdx === LEVEL_CHAPTERS.length - 1}
+                onClick={() => setChapterIdx((c) => Math.min(LEVEL_CHAPTERS.length - 1, c + 1))}
+                aria-label="Nächstes Kapitel"
+                className="hud-btn cursor-pointer p-1.5 rounded-lg border border-[#1e3a52]/15 bg-white/80 hover:bg-white text-[#163047] disabled:opacity-30 disabled:cursor-default"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Level Grid */}
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-2.5 overflow-y-auto pr-1 min-h-0 ${
+            hydFilter !== 'all' ? 'mt-3' : ''
+          }`}
+        >
+          {visibleLevels.map((lvl) => {
             const p = progress[lvl.id];
             const isActive = lvl.index === currentIndex;
+            const hydPol = getLevelHydraulicPolicy(lvl);
             return (
               <button
                 key={lvl.id}
@@ -156,8 +225,17 @@ export function LevelSelectModal({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-medium text-[#5c7388] tabular-nums">
-                      Level {lvl.index + 1} · {formatCurrency(lvl.budget)} Budget
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#5c7388] tabular-nums">
+                      <span>
+                        Level {lvl.index + 1} · {formatCurrency(lvl.budget)} Budget
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold ${HYD_BADGE_CLASS[hydPol.mode]}`}
+                        title={hydPol.description}
+                      >
+                        {hydPol.enabled && <Cog className="w-2.5 h-2.5" />}
+                        {hydPol.shortLabel}
+                      </span>
                     </div>
                     <div className="font-display text-base font-semibold text-[#142d42] mt-0.5 truncate">
                       {lvl.name}

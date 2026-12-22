@@ -158,7 +158,6 @@ export function generateCreativeBonusStars(params: CreativeStarParams): BonusSta
     leftY,
     rightY,
     waterLevel,
-    towerTopY,
     chapter,
     seed,
     count,
@@ -166,25 +165,44 @@ export function generateCreativeBonusStars(params: CreativeStarParams): BonusSta
     archetype = '',
   } = params;
 
+  const span = Math.max(2, halfSpan * 2);
   const deckYAt = (x: number) => {
-    const t = Math.max(0, Math.min(1, (x + halfSpan) / Math.max(1, halfSpan * 2)));
+    const t = Math.max(0, Math.min(1, (x + halfSpan) / span));
     return leftY + (rightY - leftY) * t;
   };
 
-  // Scale vertical drama smoothly with chapter (gentle early -> dramatic mid/late!)
-  const heightDrama = 1.65 + Math.min(2.6, chapter * 0.28);
-  const depthDrama = 1.45 + Math.min(2.3, chapter * 0.24);
-  const safeMinY = Math.min(-6.8, (towerTopY < 0 ? towerTopY : -3.5) - 1.5);
-  const safeMaxY = waterLevel - 0.85;
-  const safeMinX = -(halfSpan + 2.4);
-  const safeMaxX = halfSpan + 2.4;
+  // Scale vertical difference with chapter while keeping EVERY star genuinely reachable
+  // by a driving vehicle (chassis center sits ~0.85m above road, pickup radius 1.75m).
+  const highTarget = 1.45 + Math.min(1.05, chapter * 0.12); // 1.45m .. 2.5m above deck line
+  const lowTarget = 1.1 + Math.min(0.85, chapter * 0.09);   // 1.1m .. 1.95m below deck line
+  const maxDriveSlope = 0.28; // realistic climbable mountain grade (28%)
+  const chassisHeight = 0.85;
+  const safeMinX = -(halfSpan - 1.8);
+  const safeMaxX = halfSpan - 1.8;
+  const safeMaxWaterY = waterLevel - 1.35;
 
-  const clampStar = (x: number, y: number, kind: StarArchetype): BonusStar => {
+  const clampReachableStar = (x: number, desiredY: number, kind: StarArchetype): BonusStar => {
     const cx = Math.max(safeMinX, Math.min(safeMaxX, roundHalf(x)));
-    const cy = Math.max(safeMinY, Math.min(safeMaxY, roundHalf(y)));
+    const runLeft = Math.max(1.5, cx + halfSpan);
+    const runRight = Math.max(1.5, halfSpan - cx);
+
+    // Highest & lowest road surface Y reachable via a drivable <=28% slope from both shores
+    const minDrivableRoadY = Math.max(leftY - runLeft * maxDriveSlope, rightY - runRight * maxDriveSlope);
+    const maxDrivableRoadY = Math.min(
+      leftY + runLeft * maxDriveSlope,
+      rightY + runRight * maxDriveSlope,
+      safeMaxWaterY
+    );
+
+    // Chassis center can comfortably reach up to minDrivableRoadY - chassisHeight (above)
+    // and down to maxDrivableRoadY - 0.15 (below, staying above water).
+    const reachableTopY = minDrivableRoadY - chassisHeight - 0.45;
+    const reachableBottomY = Math.max(deckYAt(cx) - 0.5, maxDrivableRoadY);
+    const clampedY = Math.max(reachableTopY, Math.min(reachableBottomY, roundHalf(desiredY)));
+
     return {
       x: cx,
-      y: cy,
+      y: Math.min(waterLevel - 1.0, clampedY),
       label: ARCHETYPE_LABELS[kind],
     };
   };
@@ -208,68 +226,63 @@ export function generateCreativeBonusStars(params: CreativeStarParams): BonusSta
 
     switch (kind) {
       case 'highApex': {
-        const frac = ((seed + i * 3) % 5 - 2) * 0.16;
+        const frac = ((seed + i * 3) % 5 - 2) * 0.14;
         sx = halfSpan * frac;
-        sy = deckYAt(sx) - heightDrama;
+        sy = deckYAt(sx) - highTarget;
         break;
       }
       case 'canyonDeep': {
-        const frac = ((seed + i) % 3 - 1) * 0.28;
+        const frac = ((seed + i) % 3 - 1) * 0.24;
         sx = halfSpan * frac;
-        const desired = deckYAt(sx) + depthDrama + 0.9;
-        // Hover dramatically near canyon bottom while guaranteed above water!
-        sy = Math.min(safeMaxY, Math.max(deckYAt(sx) + 1.5, desired));
+        sy = deckYAt(sx) + lowTarget + 0.35;
         break;
       }
       case 'cliffPeak': {
         const onRight = (seed + i) % 2 === 0;
-        sx = onRight ? halfSpan + 1.2 : -(halfSpan + 1.2);
-        const baseY = onRight ? rightY : leftY;
-        sy = baseY - (heightDrama * 0.92 + 0.4);
+        sx = onRight ? halfSpan * 0.58 : -halfSpan * 0.58;
+        sy = deckYAt(sx) - highTarget * 0.9;
         break;
       }
       case 'betweenTiers': {
-        const frac = (i % 2 === 0 ? -0.25 : 0.25);
+        const frac = i % 2 === 0 ? -0.22 : 0.22;
         sx = halfSpan * frac;
-        const midY = (leftY + rightY) * 0.5;
-        sy = midY + (i % 2 === 0 ? -heightDrama * 0.72 : depthDrama * 0.78);
+        const baseY = deckYAt(sx);
+        sy = baseY + (i % 2 === 0 ? -highTarget * 0.85 : lowTarget * 0.9);
         break;
       }
       case 'behindClimb': {
         const higherRight = rightY <= leftY;
-        sx = higherRight ? halfSpan - 1.5 : -(halfSpan - 1.5);
-        const baseY = deckYAt(sx);
-        sy = baseY - (heightDrama * 0.85);
+        sx = higherRight ? halfSpan * 0.5 : -halfSpan * 0.5;
+        sy = deckYAt(sx) - highTarget * 0.85;
         break;
       }
       case 'lowerTier': {
-        const frac = ((seed + i * 2) % 3 - 1) * 0.34;
+        const frac = ((seed + i * 2) % 3 - 1) * 0.28;
         sx = halfSpan * frac;
-        sy = deckYAt(sx) + depthDrama;
+        sy = deckYAt(sx) + lowTarget;
         break;
       }
       case 'upperTier': {
-        const frac = i % 2 === 0 ? -0.4 : 0.4;
+        const frac = i % 2 === 0 ? -0.32 : 0.32;
         sx = halfSpan * frac;
-        const topRef = towerTopY < -2 ? Math.min(deckYAt(sx) - heightDrama, towerTopY - 0.6) : deckYAt(sx) - heightDrama;
-        sy = topRef;
+        sy = deckYAt(sx) - highTarget;
         break;
       }
       case 'nearHydraulic': {
-        sx = ((seed + i) % 3 - 1) * Math.min(3.5, halfSpan * 0.38);
-        sy = i === 0 ? deckYAt(sx) - heightDrama * 0.95 : Math.min(safeMaxY, deckYAt(sx) + depthDrama * 0.85);
+        sx = ((seed + i) % 3 - 1) * Math.min(2.8, halfSpan * 0.35);
+        sy = i === 0 ? deckYAt(sx) - highTarget * 0.9 : deckYAt(sx) + lowTarget * 0.85;
         break;
       }
     }
 
-    const candidate = clampStar(sx, sy, kind);
+    const candidate = clampReachableStar(sx, sy, kind);
     const key = `${candidate.x},${candidate.y}`;
     if (!used.has(key)) {
       used.add(key);
       stars.push(candidate);
     } else {
-      // Shift slightly to guarantee distinct star coordinates
-      const alt = clampStar(candidate.x + (i % 2 === 0 ? 2 : -2), candidate.y - 0.5, kind);
+      const altX = candidate.x + (candidate.x >= 0 ? -2 : 2);
+      const alt = clampReachableStar(altX, sy, kind);
       used.add(`${alt.x},${alt.y}`);
       stars.push(alt);
     }

@@ -1226,8 +1226,16 @@ function drawHydraulics(
   sim: SimState | null,
   zoom: number
 ) {
+  const fixedIds = new Set([
+    ...(level.preplacedHydraulics ?? []).map((h) => h.id),
+    ...(level.hydraulics ?? []).map((h) => h.id),
+  ]);
   const seenIds = new Set<string>();
-  const defs = [...(level.hydraulics ?? []), ...(bp.hydraulics ?? [])].filter((d) => {
+  const defs = [
+    ...(level.preplacedHydraulics ?? []),
+    ...(level.hydraulics ?? []),
+    ...(bp.hydraulics ?? []),
+  ].filter((d) => {
     if (seenIds.has(d.id)) return false;
     seenIds.add(d.id);
     return true;
@@ -1315,6 +1323,20 @@ function drawHydraulics(
     ctx.arc(0, 0, 0.06, 0, Math.PI * 2);
     ctx.arc(len, 0, 0.05, 0, Math.PI * 2);
     ctx.fill();
+
+    // Subtle fixed-mounting collar on locked pre-placed hydraulics
+    if (def.locked || fixedIds.has(def.id)) {
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 0.035;
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.19, 0, Math.PI * 2);
+      ctx.stroke();
+      // Small square lock flange on barrel
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0.1, -0.23, 0.14, 0.46);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(0.135, -0.18, 0.07, 0.36);
+    }
 
     ctx.restore();
 
@@ -1811,7 +1833,13 @@ function drawPreviewSegment(ctx: CanvasRenderingContext2D, p: PreviewState, zoom
     ? `${formatLength(length)} · ${formatCurrency(cost)}`
     : p.reason === 'too-long'
       ? `Zu lang (${formatLength(length)} / max ${formatLength(maxL)})`
-      : formatLength(length);
+      : p.reason === 'disabled'
+        ? 'Hydraulik gesperrt'
+        : p.reason === 'placement-locked'
+          ? 'Nur feste Hydraulik'
+          : p.reason === 'limit-reached'
+            ? 'Hydraulik-Limit erreicht'
+            : formatLength(length);
 
   ctx.save();
   ctx.translate(midX, midY);

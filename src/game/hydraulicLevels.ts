@@ -13,6 +13,7 @@ import {
   BonusStar,
   CliffPolygon,
   HydraulicActuatorDef,
+  HydraulicMode,
   LevelDef,
   MaterialType,
   MemberData,
@@ -1313,47 +1314,68 @@ const hyd10: LevelDef = {
 
 const HYDRAULIC_BONUS_STARS: Record<string, BonusStar[]> = {
   hyd_1: [
-    { x: 0, y: -2.5, label: 'Hubplattform' },
-    { x: 3.5, y: 2.5, label: 'Unterdeck' },
+    { x: 0, y: -2.0, label: 'Hubplattform' },
+    { x: 2.5, y: 1.5, label: 'Unterdeck' },
   ],
   hyd_2: [
-    { x: 0, y: -3.5, label: 'Klappenspitze' },
-    { x: -3.0, y: 3.0, label: 'Schluchtgrund' },
+    { x: 0, y: -2.0, label: 'Klappenspitze' },
+    { x: -2.0, y: 1.5, label: 'Schluchtgrund' },
   ],
   hyd_3: [
-    { x: 0, y: 3.0, label: 'Schluchtgrund' },
-    { x: 4.5, y: -3.5, label: 'Gipfel' },
+    { x: 0, y: 1.5, label: 'Schluchtgrund' },
+    { x: 2.0, y: -2.0, label: 'Gipfel' },
   ],
   hyd_4: [
-    { x: 0, y: -3.5, label: 'Oberetage' },
+    { x: 0, y: -1.8, label: 'Oberetage' },
     { x: 0, y: 0.5, label: 'Hubschacht' },
   ],
   hyd_5: [
-    { x: 0, y: -3.5, label: 'Zwischenhub' },
-    { x: 4.0, y: 3.0, label: 'Tiefe' },
+    { x: 0, y: -2.0, label: 'Zwischenhub' },
+    { x: 3.0, y: 1.5, label: 'Tiefe' },
   ],
   hyd_6: [
-    { x: -2.5, y: -3.5, label: 'Hochpunkt' },
-    { x: 2.5, y: 3.0, label: 'Unterebene' },
+    { x: -2.0, y: -2.0, label: 'Hochpunkt' },
+    { x: 2.0, y: 1.5, label: 'Unterebene' },
   ],
   hyd_7: [
-    { x: 4.0, y: -3.5, label: 'Steilrampe' },
-    { x: -2.0, y: 3.0, label: 'Schluchtgrund' },
+    { x: 1.5, y: -2.0, label: 'Steilrampe' },
+    { x: -1.5, y: 1.5, label: 'Schluchtgrund' },
   ],
   hyd_8: [
-    { x: 0, y: -3.5, label: 'Schwenkbogen' },
-    { x: 3.5, y: 2.2, label: 'Schwenkbecken' },
+    { x: 0, y: -2.0, label: 'Schwenkbogen' },
+    { x: 3.0, y: 1.5, label: 'Schwenkbecken' },
   ],
   hyd_9: [
-    { x: -4.0, y: 2.5, label: 'Unterebene' },
+    { x: -3.0, y: 1.5, label: 'Unterebene' },
     { x: 0, y: -1.5, label: 'Mittelstufe' },
-    { x: 4.5, y: -4.5, label: 'Oberdeck' },
+    { x: 3.0, y: -2.2, label: 'Oberdeck' },
   ],
   hyd_10: [
-    { x: -4.0, y: -3.5, label: 'Hochpunkt' },
-    { x: 0, y: 2.0, label: 'Schleusenrand' },
-    { x: 4.5, y: -4.0, label: 'Sturmgipfel' },
+    { x: -3.5, y: -2.0, label: 'Hochpunkt' },
+    { x: 0, y: 1.5, label: 'Schleusenrand' },
+    { x: 3.5, y: -2.2, label: 'Sturmgipfel' },
   ],
+};
+
+const HYDRAULIC_LEVEL_POLICIES: Record<
+  string,
+  {
+    mode: HydraulicMode;
+    required: boolean;
+    placementAllowed: boolean;
+    maxCylinders: number;
+  }
+> = {
+  hyd_1: { mode: 'preplaced', required: true, placementAllowed: false, maxCylinders: 0 },
+  hyd_2: { mode: 'preplaced', required: true, placementAllowed: false, maxCylinders: 0 },
+  hyd_3: { mode: 'required', required: true, placementAllowed: true, maxCylinders: 1 },
+  hyd_4: { mode: 'preplaced', required: true, placementAllowed: false, maxCylinders: 0 },
+  hyd_5: { mode: 'limited', required: true, placementAllowed: true, maxCylinders: 2 },
+  hyd_6: { mode: 'limited', required: true, placementAllowed: true, maxCylinders: 2 },
+  hyd_7: { mode: 'required', required: true, placementAllowed: true, maxCylinders: 1 },
+  hyd_8: { mode: 'puzzle', required: true, placementAllowed: false, maxCylinders: 0 },
+  hyd_9: { mode: 'puzzle', required: true, placementAllowed: false, maxCylinders: 0 },
+  hyd_10: { mode: 'required', required: true, placementAllowed: true, maxCylinders: 3 },
 };
 
 function enrichHydraulicLevel(lvl: LevelDef): LevelDef {
@@ -1369,11 +1391,32 @@ function enrichHydraulicLevel(lvl: LevelDef): LevelDef {
     rightY,
     waterLevel: lvl.waterLevel,
   });
+  const policy = HYDRAULIC_LEVEL_POLICIES[lvl.id] ?? {
+    mode: 'preplaced' as HydraulicMode,
+    required: true,
+    placementAllowed: false,
+    maxCylinders: 0,
+  };
+  const lockedHydraulics = (lvl.hydraulics ?? []).map((h) => ({ ...h, locked: true }));
+  const starterBlueprint = lvl.starterBlueprint
+    ? {
+        ...lvl.starterBlueprint,
+        hydraulics: lockedHydraulics.map((h) => ({ ...h })),
+      }
+    : undefined;
   return {
     ...lvl,
     bonusStars,
     bounds: expanded.bounds,
     buildBounds: expanded.buildBounds,
+    hydraulics: lockedHydraulics,
+    preplacedHydraulics: lockedHydraulics,
+    starterBlueprint,
+    hydraulicMode: policy.mode,
+    hydraulicEnabled: true,
+    hydraulicRequired: policy.required,
+    hydraulicPlacementAllowed: policy.placementAllowed,
+    maxHydraulicCylinders: policy.maxCylinders,
   };
 }
 

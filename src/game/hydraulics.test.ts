@@ -181,7 +181,13 @@ test('all 10 dedicated hydraulic levels exist, resolve by id/index/number, pass 
     assert.equal(sim.brokenCount, 0, `${lvl.name} had ${sim.brokenCount} breaks`);
 
     // 2. Without hydraulics -> MUST NOT succeed (proving hydraulics are genuinely required!)
-    const noHydLvl: LevelDef = { ...lvl, hydraulics: [] };
+    const noHydLvl: LevelDef = {
+      ...lvl,
+      hydraulics: [],
+      preplacedHydraulics: [],
+      hydraulicEnabled: false,
+      hydraulicMode: 'disabled',
+    };
     const simNoHyd = createSimulation(noHydLvl, lvl.solution);
     for (let f = 0; f < 60 * 14 && simNoHyd.status === 'running'; f++) {
       stepSimulation(simNoHyd, 1 / 60);
@@ -261,7 +267,16 @@ test('player-placed blueprint hydraulics calculate cost, validate length, retain
   assert.equal(pruned.nodes.length, 2, 'pruneOrphanNodes must keep nodes connected to hydraulics');
   assert.equal(findHydraulicAt({ x: 0.05, y: 2.0 }, bp)?.id, 'uh_1');
 
-  const dummyLevel: LevelDef = { ...HYDRAULIC_LEVELS[0], hydraulics: [] };
+  const dummyLevel: LevelDef = {
+    ...HYDRAULIC_LEVELS[0],
+    hydraulics: [],
+    preplacedHydraulics: [],
+    hydraulicMode: 'optional',
+    hydraulicEnabled: true,
+    hydraulicRequired: false,
+    hydraulicPlacementAllowed: true,
+    maxHydraulicCylinders: 2,
+  };
   const sim = createSimulation(dummyLevel, bp);
   assert.equal(sim.hydraulics.length, 1, 'Simulation must instantiate player-placed blueprint hydraulics');
   const startY = sim.nodes[1].y;

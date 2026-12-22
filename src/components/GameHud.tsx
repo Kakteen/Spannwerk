@@ -12,6 +12,7 @@ import {
   FastForward,
   Grid3X3,
   Lightbulb,
+  Lock,
   Map,
   Maximize2,
   Move,
@@ -199,17 +200,43 @@ export function GameHud({
             <div className="font-display text-base font-bold text-[#142d42] leading-tight mt-0.5 whitespace-nowrap">
               {snapshot.levelName}
             </div>
-            {snapshot.specialBadge && (
-              <div
-                data-testid="special-badge"
-                className={`inline-flex items-center gap-1 mt-1 text-[10px] font-semibold leading-none ${
-                  snapshot.levelIndex === -1 ? 'text-[#b91c1c]' : 'text-[#b45309]'
-                }`}
-              >
-                <SpecialIcon kind={snapshot.specialBadge.kind} />
-                <span>{snapshot.specialBadge.label}</span>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
+              {snapshot.specialBadge && (
+                <div
+                  data-testid="special-badge"
+                  className={`inline-flex items-center gap-1 text-[10px] font-semibold leading-none ${
+                    snapshot.levelIndex === -1 ? 'text-[#b91c1c]' : 'text-[#b45309]'
+                  }`}
+                >
+                  <SpecialIcon kind={snapshot.specialBadge.kind} />
+                  <span>{snapshot.specialBadge.label}</span>
+                </div>
+              )}
+              {snapshot.hydraulicEnabled && (
+                <div
+                  data-testid="hydraulic-mode-badge"
+                  className={`inline-flex items-center gap-1 text-[10px] font-semibold leading-none ${
+                    snapshot.hydraulicMode === 'required'
+                      ? 'text-[#b45309]'
+                      : snapshot.hydraulicMode === 'puzzle'
+                        ? 'text-[#7c3aed]'
+                        : snapshot.hydraulicMode === 'preplaced'
+                          ? 'text-[#0369a1]'
+                          : snapshot.hydraulicMode === 'limited'
+                            ? 'text-[#0f766e]'
+                            : 'text-[#475569]'
+                  }`}
+                >
+                  <Cog className="w-3 h-3" />
+                  <span>
+                    {snapshot.hydraulicModeLabel}
+                    {snapshot.hydraulicPlacementAllowed && snapshot.maxHydraulicCylinders !== null
+                      ? ` (${snapshot.placedHydraulicCount}/${snapshot.maxHydraulicCylinders})`
+                      : ''}
+                  </span>
+                </div>
+              )}
+            </div>
           </button>
 
           <div className="h-8 w-px bg-[#1e3a52]/12 hidden sm:block" aria-hidden="true" />
@@ -513,50 +540,74 @@ export function GameHud({
               );
             })}
 
-            <div className="h-8 w-px bg-[#1e3a52]/14 mx-0.5 shrink-0" aria-hidden="true" />
-
-            {HYDRAULIC_TOOL_ORDER.map((tool) => {
-              const spec = HYDRAULIC_SPECS[tool];
-              const active = snapshot.activeTool === tool;
-              return (
-                <button
-                  key={tool}
-                  type="button"
-                  data-testid={`tool-${tool}`}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onSelectTool(tool);
-                  }}
-                  title={`${spec.name}: ${spec.shortDesc} (${spec.hotkey})`}
-                  className={`hud-btn cursor-pointer flex items-center gap-2 px-2.5 py-2 rounded-lg text-left whitespace-nowrap shrink-0 border ${
-                    active
-                      ? 'bg-[#163047] text-white border-[#f59e0b]/70 shadow-sm'
-                      : 'bg-[#f59e0b]/8 text-[#163047] border-transparent hover:bg-[#f59e0b]/18'
-                  }`}
-                >
-                  <HydraulicSwatch tool={tool} />
-                  <div>
-                    <div className="flex items-center gap-1 text-xs sm:text-sm font-semibold leading-tight">
-                      <span>{spec.name}</span>
-                      <span
-                        className={`text-[10px] font-mono ${
-                          active ? 'text-amber-300' : 'text-[#92400e]'
+            {snapshot.hydraulicEnabled && (
+              <>
+                <div className="h-8 w-px bg-[#1e3a52]/14 mx-0.5 shrink-0" aria-hidden="true" />
+                {snapshot.hydraulicPlacementAllowed ? (
+                  HYDRAULIC_TOOL_ORDER.map((tool) => {
+                    const spec = HYDRAULIC_SPECS[tool];
+                    const active = snapshot.activeTool === tool;
+                    const limitReached =
+                      snapshot.maxHydraulicCylinders !== null &&
+                      snapshot.placedHydraulicCount >= snapshot.maxHydraulicCylinders;
+                    const countText =
+                      snapshot.maxHydraulicCylinders !== null
+                        ? `${snapshot.placedHydraulicCount}/${snapshot.maxHydraulicCylinders}`
+                        : 'Optional';
+                    return (
+                      <button
+                        key={tool}
+                        type="button"
+                        disabled={limitReached}
+                        data-testid={`tool-${tool}`}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onSelectTool(tool);
+                        }}
+                        title={`${spec.name}: ${spec.shortDesc} (${spec.hotkey}) · ${countText}`}
+                        className={`hud-btn cursor-pointer flex items-center gap-2 px-2.5 py-2 rounded-lg text-left whitespace-nowrap shrink-0 border disabled:opacity-40 disabled:cursor-not-allowed ${
+                          active
+                            ? 'bg-[#163047] text-white border-[#f59e0b]/70 shadow-sm'
+                            : 'bg-[#f59e0b]/8 text-[#163047] border-transparent hover:bg-[#f59e0b]/18'
                         }`}
                       >
-                        [{spec.hotkey}]
-                      </span>
-                    </div>
-                    <div
-                      className={`text-[10px] sm:text-[11px] font-mono tabular-nums leading-tight mt-0.5 ${
-                        active ? 'text-white/80' : 'text-[#5c7388]'
-                      }`}
-                    >
-                      ${spec.baseCost}+${spec.costPerMeter}/m
-                    </div>
+                        <HydraulicSwatch tool={tool} />
+                        <div>
+                          <div className="flex items-center gap-1 text-xs sm:text-sm font-semibold leading-tight">
+                            <span>{spec.name}</span>
+                            <span
+                              className={`text-[10px] font-mono ${
+                                active ? 'text-amber-300' : 'text-[#92400e]'
+                              }`}
+                            >
+                              [{spec.hotkey}]
+                            </span>
+                          </div>
+                          <div
+                            className={`text-[10px] sm:text-[11px] font-mono tabular-nums leading-tight mt-0.5 ${
+                              active ? 'text-white/80' : limitReached ? 'text-[#b91c1c]' : 'text-[#5c7388]'
+                            }`}
+                          >
+                            ${spec.baseCost}+${spec.costPerMeter}/m · {countText}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div
+                    data-testid="hydraulic-locked-indicator"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0369a1]/8 border border-[#0369a1]/18 text-[#0c4a6e] whitespace-nowrap shrink-0"
+                    title="Feste Hydraulik ist vorgegeben und kann nicht entfernt oder ergänzt werden"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-[#0284c7]" />
+                    <span className="text-xs font-semibold">
+                      {snapshot.hydraulicMode === 'puzzle' ? 'Rätsel' : 'Vorgabe'}: {snapshot.preplacedHydraulicCount} fest
+                    </span>
                   </div>
-                </button>
-              );
-            })}
+                )}
+              </>
+            )}
 
             <div className="h-8 w-px bg-[#1e3a52]/14 mx-1 shrink-0" aria-hidden="true" />
 

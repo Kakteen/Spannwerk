@@ -274,6 +274,14 @@ export interface HydraulicActuatorDef {
   hydraulicCategory?: 'cylinder' | 'support';
 }
 
+export type HydraulicMode =
+  | 'disabled'
+  | 'optional'
+  | 'limited'
+  | 'preplaced'
+  | 'required'
+  | 'puzzle';
+
 export interface PivotDef {
   nodeId: string;
   kind: 'hinge' | 'trunnion' | 'guide';
@@ -398,6 +406,18 @@ export interface LevelDef {
   bonusStars?: BonusStar[];
   /** Optional hydraulic actuators (separate mechanism system) */
   hydraulics?: HydraulicActuatorDef[];
+  /** Whether hydraulics are enabled/available in this level (defaults from hydraulicMode) */
+  hydraulicEnabled?: boolean;
+  /** Whether hydraulics are required to solve this level */
+  hydraulicRequired?: boolean;
+  /** Strategic hydraulic availability mode for this level */
+  hydraulicMode?: HydraulicMode;
+  /** Maximum number of player-placed hydraulic cylinders/supports (undefined = unlimited when allowed) */
+  maxHydraulicCylinders?: number;
+  /** Fixed pre-placed hydraulic actuators that cannot be removed or replaced by the player */
+  preplacedHydraulics?: HydraulicActuatorDef[];
+  /** Whether the player may place additional hydraulic actuators in build mode */
+  hydraulicPlacementAllowed?: boolean;
   /** Optional mechanical pivot / hinge definitions */
   pivots?: PivotDef[];
   /** Optional movable bridge deck metadata for visual & physics distinction */
@@ -641,6 +661,22 @@ export interface HudSnapshot {
   waterRiseMeters: number;
   /** Number of active hydraulic actuators in this level */
   hydraulicCount: number;
+  /** Strategic hydraulic mode configured for this level */
+  hydraulicMode: HydraulicMode;
+  /** Whether hydraulics are available in this level */
+  hydraulicEnabled: boolean;
+  /** Whether hydraulics are required to solve this level */
+  hydraulicRequired: boolean;
+  /** Whether the player is allowed to place new hydraulic parts */
+  hydraulicPlacementAllowed: boolean;
+  /** Max player-placed hydraulic parts (null = unlimited) */
+  maxHydraulicCylinders: number | null;
+  /** Current number of player-placed (unlocked) hydraulic parts */
+  placedHydraulicCount: number;
+  /** Number of fixed pre-placed (locked) level hydraulic parts */
+  preplacedHydraulicCount: number;
+  /** Compact German label describing this level's hydraulic mode */
+  hydraulicModeLabel: string;
   /** Average hydraulic position 0..1 */
   hydraulicPosition: number;
   /** Peak/current hydraulic load ratio 0..1+ */
