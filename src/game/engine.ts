@@ -171,16 +171,31 @@ export class BridgeGameEngine {
     const savedBp = this.saved.blueprints[lvl.id];
 
     if (savedBp && savedBp.nodes.length >= lvl.anchors.length) {
-      // Ensure fixed anchors are intact
+      // Ensure fixed anchors & locked starter pieces are intact
       const anchorIds = new Set(lvl.anchors.map((a) => a.id));
       const nodes = [
         ...lvl.anchors.map((a) => ({ ...a })),
         ...savedBp.nodes.filter((n) => !n.fixed && !anchorIds.has(n.id)).map((n) => ({ ...n })),
       ];
-      this.blueprint = {
-        nodes,
-        members: savedBp.members.map((m) => ({ ...m })),
-      };
+      const members = savedBp.members.map((m) => ({ ...m }));
+      if (lvl.starterBlueprint) {
+        const nodeIds = new Set(nodes.map((n) => n.id));
+        for (const sn of lvl.starterBlueprint.nodes) {
+          if (!nodeIds.has(sn.id)) {
+            nodes.push({ ...sn });
+            nodeIds.add(sn.id);
+          }
+        }
+        const memberIds = new Set(members.map((m) => m.id));
+        for (const sm of lvl.starterBlueprint.members) {
+          if (sm.locked && !memberIds.has(sm.id)) {
+            members.push({ ...sm });
+          }
+        }
+      }
+      this.blueprint = { nodes, members };
+    } else if (lvl.starterBlueprint && lvl.starterBlueprint.members.length > 0) {
+      this.blueprint = cloneBlueprint(lvl.starterBlueprint);
     } else {
       this.blueprint = {
         nodes: lvl.anchors.map((a) => ({ ...a })),
@@ -248,10 +263,21 @@ export class BridgeGameEngine {
 
   public clearBridge() {
     if (this.mode !== 'build' || this.blueprint.members.length === 0) return;
+    const lockedMembers = this.blueprint.members.filter((m) => m.locked);
+    if (lockedMembers.length === this.blueprint.members.length) return;
     this.pushUndo();
+    const keptNodeIds = new Set<string>();
+    for (const m of lockedMembers) {
+      keptNodeIds.add(m.a);
+      keptNodeIds.add(m.b);
+    }
+    const anchorIds = new Set(this.level.anchors.map((a) => a.id));
     this.blueprint = {
-      nodes: this.level.anchors.map((a) => ({ ...a })),
-      members: [],
+      nodes: [
+        ...this.level.anchors.map((a) => ({ ...a })),
+        ...this.blueprint.nodes.filter((n) => !anchorIds.has(n.id) && keptNodeIds.has(n.id)).map((n) => ({ ...n })),
+      ],
+      members: lockedMembers.map((m) => ({ ...m })),
     };
     this.saveCurrentBlueprint();
     sound.playDelete();
@@ -439,7 +465,7 @@ export class BridgeGameEngine {
 
   private deleteMemberAt(worldPos: Vec2): boolean {
     const hit = findMemberAt(worldPos, this.blueprint, 0.34);
-    if (!hit) return false;
+    if (!hit || hit.locked) return false;
     this.pushUndo();
     this.blueprint = pruneOrphanNodes({
       nodes: this.blueprint.nodes,
@@ -761,6 +787,9 @@ export class BridgeGameEngine {
         this.particles.emitSplash(ev.x, ev.y, ev.intensity);
         sound.playSplash(ev.intensity);
         this.trauma = Math.min(1, this.trauma + 0.25);
+      } else if (ev.type === 'star') {
+        this.particles.emitConfetti(ev.x, ev.y);
+        sound.playGoalChime();
       } else if (ev.type === 'goal') {
         this.particles.emitConfetti(ev.x, ev.y - 0.8);
         sound.playGoalChime();
@@ -939,6 +968,9 @@ export class BridgeGameEngine {
       simVehiclesArrived: this.sim?.vehiclesArrived ?? 0,
       simVehiclesTotal: lvl.vehicles.length,
       simTime: this.sim?.time ?? 0,
+      specialBadge: lvl.specialBadge,
+      starsCollected: this.sim?.starsCollected ?? 0,
+      starsTotal: lvl.bonusStars?.length ?? 0,
       outcome: this.outcome,
       levelProgress: this.saved.progress,
     });

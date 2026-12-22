@@ -1,17 +1,52 @@
 import { calculateBridgeCost } from './rules';
 import {
   BlueprintData,
+  BonusStar,
+  ClearanceZone,
   CliffPolygon,
   getLevelSeason,
+  LandmarkKind,
   LevelDef,
+  LevelElevation,
+  LevelLandmark,
   MaterialType,
   NodeData,
   SeasonType,
+  SkyMood,
+  SpecialBadge,
   TerrainSegment,
   TreeProp,
   VehicleSpec,
   VehicleType,
+  WaterDecorType,
+  WindConfig,
 } from './types';
+
+const SEASON_LANDMARKS: Record<SeasonType, LandmarkKind[]> = {
+  spring: ['windmill', 'flowerArch', 'cabin', 'tent', 'watchtower', 'ruin', 'balloon', 'waterfall', 'silo', 'signalTower', 'dam'],
+  summer: ['lighthouse', 'factory', 'crane', 'rockArch', 'dam', 'castle', 'radar', 'balloon', 'sunkenShip', 'waterfall', 'tent'],
+  autumn: ['pumpkinPatch', 'scarecrow', 'windmill', 'ruin', 'castle', 'watchtower', 'cabin', 'waterfall', 'sunkenShip', 'signalTower', 'observatory'],
+  winter: ['snowman', 'skiLift', 'observatory', 'iceberg', 'cabin', 'lighthouse', 'radar', 'signalTower', 'castle', 'waterfall', 'ruin'],
+};
+
+const SKY_MOODS: SkyMood[] = ['crisp', 'golden', 'mist', 'dawn', 'twilight', 'storm', 'alpine'];
+
+const WATER_DECORS: Record<SeasonType, WaterDecorType[]> = {
+  spring: ['lilypads', 'rapids', 'buoys', 'mist'],
+  summer: ['buoys', 'rapids', 'mist', 'none'],
+  autumn: ['rapids', 'mist', 'buoys', 'none'],
+  winter: ['mist', 'rapids', 'none', 'buoys'],
+};
+
+const SPECIAL_ROTATION: Array<'wind' | 'clearance' | 'ruin' | 'stars' | 'gravity' | 'ice' | 'slope'> = [
+  'stars',
+  'wind',
+  'clearance',
+  'ruin',
+  'slope',
+  'gravity',
+  'ice',
+];
 
 export interface LevelChapter {
   index: number;
@@ -239,8 +274,9 @@ function createDeckTruss(params: {
   height: number;
   chordMaterial: MaterialType;
   webMaterial: MaterialType;
+  xBrace?: boolean;
 }): MemberSpec[] {
-  const { startX, endX, panels, height, chordMaterial, webMaterial } = params;
+  const { startX, endX, panels, height, chordMaterial, webMaterial, xBrace = false } = params;
   const dx = (endX - startX) / panels;
   const cy = -height;
   const specs: MemberSpec[] = [];
@@ -260,10 +296,13 @@ function createDeckTruss(params: {
   for (let i = 1; i < panels; i++) {
     specs.push({ ax: startX + i * dx, ay: 0, bx: startX + i * dx, by: cy, material: webMaterial });
   }
-  // Diagonals
+  // Diagonals (optionally X-braced for ultra-heavy late-game spans)
   for (let i = 1; i < panels - 1; i++) {
     const isLeftHalf = i < panels / 2;
-    if (isLeftHalf) {
+    if (xBrace) {
+      specs.push({ ax: startX + i * dx, ay: cy, bx: startX + (i + 1) * dx, by: 0, material: webMaterial });
+      specs.push({ ax: startX + i * dx, ay: 0, bx: startX + (i + 1) * dx, by: cy, material: webMaterial });
+    } else if (isLeftHalf) {
       specs.push({ ax: startX + i * dx, ay: cy, bx: startX + (i + 1) * dx, by: 0, material: webMaterial });
     } else {
       specs.push({ ax: startX + i * dx, ay: 0, bx: startX + (i + 1) * dx, by: cy, material: webMaterial });
@@ -279,7 +318,8 @@ function makeVehicle(
   goalX: number,
   rng: () => number,
   speedScale: number,
-  startDelay: number
+  startDelay: number,
+  massScale = 1
 ): VehicleSpec {
   const palList = VEHICLE_PALETTES[type];
   const pal = palList[Math.floor(rng() * palList.length)];
@@ -287,7 +327,7 @@ function makeVehicle(
     car: {
       type: 'car',
       label: 'Pkw',
-      mass: 880,
+      mass: Math.round(880 * massScale),
       wheelBase: 1.45,
       wheelRadius: 0.28,
       bodyWidth: 2.25,
@@ -297,7 +337,7 @@ function makeVehicle(
     suv: {
       type: 'suv',
       label: 'Kombi',
-      mass: 1180,
+      mass: Math.round(1180 * massScale),
       wheelBase: 1.65,
       wheelRadius: 0.31,
       bodyWidth: 2.5,
@@ -307,7 +347,7 @@ function makeVehicle(
     van: {
       type: 'van',
       label: 'Transporter',
-      mass: 1380,
+      mass: Math.round(1380 * massScale),
       wheelBase: 1.85,
       wheelRadius: 0.32,
       bodyWidth: 2.8,
@@ -317,7 +357,7 @@ function makeVehicle(
     truck: {
       type: 'truck',
       label: 'Lkw',
-      mass: 2350,
+      mass: Math.round(2350 * massScale),
       wheelBase: 2.6,
       wheelRadius: 0.37,
       bodyWidth: 3.85,
@@ -501,30 +541,41 @@ function pickArchetype(chapter: number, offset: number): Archetype {
 
 function pickVehicleTypes(chapter: number, offset: number, arch: Archetype): VehicleType[] {
   if (chapter === 9 && offset === 9) {
-    // Level 100 Grand Finale: 4-vehicle armada
-    return ['car', 'suv', 'van', 'truck'];
+    // Level 100 Grand Finale: 4-vehicle ultra-heavy armada
+    return ['suv', 'van', 'truck', 'truck'];
   }
   if (arch === 'convoy') {
+    if (chapter >= 8) return ['van', 'truck', 'truck'];
+    if (chapter >= 6) return ['suv', 'truck', 'truck'];
     if (chapter >= 4) return ['truck', 'truck'];
     return ['suv', 'truck'];
   }
   if (arch === 'highSpeed') {
+    if (chapter >= 4) return ['car', 'suv', 'car'];
     return ['car', 'car'];
   }
   if (arch === 'steelHeavy') {
-    if (chapter >= 7) return ['truck', 'truck'];
+    if (chapter >= 8) return ['truck', 'truck', 'truck'];
+    if (chapter >= 6) return ['truck', 'truck'];
     return ['truck'];
   }
   if (arch === 'woodChallenge') {
+    if (chapter >= 7) return ['car', 'suv', 'van'];
     return offset % 2 === 0 ? ['suv', 'van'] : ['car', 'van'];
   }
-  if (chapter >= 8) {
-    return offset % 2 === 0 ? ['suv', 'van', 'truck'] : ['car', 'truck'];
+  if (chapter >= 9) {
+    return offset % 2 === 0 ? ['suv', 'truck', 'truck'] : ['van', 'truck', 'truck'];
   }
-  if (chapter >= 5) {
+  if (chapter >= 8) {
+    return offset % 2 === 0 ? ['suv', 'van', 'truck'] : ['truck', 'truck'];
+  }
+  if (chapter >= 6) {
     return offset % 2 === 0 ? ['car', 'van', 'truck'] : ['suv', 'truck'];
   }
-  if (chapter >= 3) {
+  if (chapter >= 4) {
+    return offset % 2 === 0 ? ['suv', 'van', 'truck'] : ['suv', 'truck'];
+  }
+  if (chapter >= 2) {
     return offset % 2 === 0 ? ['suv', 'van'] : ['truck'];
   }
   if (chapter >= 1) {
@@ -545,32 +596,57 @@ export function generateExtraLevels(): LevelDef[] {
     const arch = pickArchetype(chapter, offset);
     const vehicleTypes = pickVehicleTypes(chapter, offset, arch);
     const hasHeavy = vehicleTypes.includes('truck');
+    const lateTier = chapter >= 6;
+    const extremeTier = chapter >= 8;
 
-    // Panel count (panels * 2 = span in meters)
-    let panels = 5; // 10m
-    if (arch === 'truss' || arch === 'highSpeed') panels = 5 + (chapter >= 3 ? 1 : 0);
-    else if (arch === 'brace') panels = 5 + (chapter >= 2 ? 1 : 0);
-    else if (arch === 'woodChallenge') panels = 5; // 10m for realistic wood statics
-    else if (arch === 'throughTruss') panels = 6; // 12m
-    else if (arch === 'arch') panels = 6; // 12m
-    else if (arch === 'pier') panels = 7; // 14m
-    else if (arch === 'asymmetricTower') panels = 7; // 14m
-    else if (arch === 'cantilever') panels = 7; // 14m
-    else if (arch === 'suspension') panels = 7; // 14m
-    else if (arch === 'islandTower') panels = 8; // 16m
-    else if (arch === 'twinPier') panels = 8; // 16m
-    else if (arch === 'triplePier') panels = 10; // 20m even span for clean piers at -4, 0, 4
-    else if (arch === 'convoy' || arch === 'steelHeavy') panels = 7; // 14m
+    // Drastic progressive vehicle mass escalation (1.0x -> 1.52x, wood challenges stay solvable, steel posts remain realistic)
+    const rawMassScale = [1.0, 1.04, 1.09, 1.14, 1.2, 1.26, 1.32, 1.38, 1.44, 1.48][chapter] ?? 1.48;
+    const massScale =
+      levelNum === 100
+        ? 1.52
+        : arch === 'woodChallenge'
+          ? Math.min(rawMassScale, 1.1)
+          : rawMassScale;
+
+    // Progressive panel count (panels * 2 = span in meters), growing drastically up to 28m!
+    const spanBonus = Math.floor(chapter / 2); // 0..4 extra panels (+0..+8m)
+    let panels = 5;
+    if (arch === 'truss' || arch === 'highSpeed') panels = 5 + Math.min(3, spanBonus);
+    else if (arch === 'brace') panels = 5 + Math.min(2, spanBonus);
+    else if (arch === 'woodChallenge') panels = 5 + (chapter >= 6 ? 1 : 0); // 10-12m realistic wood statics
+    else if (arch === 'throughTruss') panels = 6 + Math.min(4, spanBonus); // 12-20m
+    else if (arch === 'arch') panels = 6 + Math.min(4, spanBonus); // 12-20m
+    else if (arch === 'pier') panels = 7 + Math.min(3, spanBonus); // 14-20m
+    else if (arch === 'asymmetricTower') panels = 7 + Math.min(4, spanBonus); // 14-22m
+    else if (arch === 'cantilever') panels = 7 + Math.min(4, spanBonus); // 14-22m
+    else if (arch === 'suspension') panels = 7 + Math.min(5, spanBonus + (chapter >= 7 ? 1 : 0)); // 14-24m
+    else if (arch === 'islandTower') panels = 8 + Math.min(4, spanBonus); // 16-24m
+    else if (arch === 'twinPier') panels = 8 + Math.min(4, spanBonus); // 16-24m
+    else if (arch === 'triplePier') panels = 10 + Math.min(3, Math.floor(chapter / 3)); // 20-26m
+    else if (arch === 'convoy' || arch === 'steelHeavy') panels = 7 + Math.min(4, spanBonus); // 14-22m
 
     if (levelNum === 100) {
-      panels = 10; // 20m Grand Finale
+      panels = 14; // 28m Grand Finale Mega-Span!
     }
 
     const span = panels * 2;
     const halfSpan = span / 2;
-    const waterLevel = Number((4.6 + Math.min(1.4, chapter * 0.12 + (offset % 3) * 0.15)).toFixed(1));
-    const cliffOuterX = Math.max(30, halfSpan + 22);
+    const waterLevel = Number((4.8 + Math.min(1.6, chapter * 0.14 + (offset % 3) * 0.15)).toFixed(1));
+    const cliffOuterX = Math.max(32, halfSpan + 24);
     const goalX = halfSpan + 3.2;
+
+    // Deck node X coordinates aligned strictly to 2m grid
+    const deckXs: number[] = [];
+    for (let i = 0; i <= panels; i++) {
+      deckXs.push(-halfSpan + i * 2);
+    }
+
+    // Per-level mounting point variation helpers (no consecutive levels repeat!)
+    const rockDepthOptions = [1.5, 2.0, 2.5, 3.0, 3.5];
+    const leftRockY = rockDepthOptions[(idx * 3 + chapter) % rockDepthOptions.length];
+    const rightRockY = rockDepthOptions[(idx * 5 + 1 + chapter) % rockDepthOptions.length];
+    const leftWoodRockY = [1.0, 1.5, 1.8][(idx + offset) % 3];
+    const rightWoodRockY = [1.0, 1.5, 1.8][(idx * 2 + 1) % 3];
 
     const anchors: NodeData[] = [
       { id: 'a_left', x: -halfSpan, y: 0, fixed: true, anchorKind: 'road' },
@@ -583,7 +659,7 @@ export function generateExtraLevels(): LevelDef[] {
         points: [
           { x: -cliffOuterX, y: 0 },
           { x: -halfSpan, y: 0 },
-          { x: -(halfSpan + 0.2), y: 2.8 },
+          { x: -halfSpan, y: Math.max(2.8, leftRockY + 0.5) },
           { x: -(halfSpan + 1.4), y: waterLevel + 2.2 },
           { x: -(halfSpan + 2.0), y: 13 },
           { x: -cliffOuterX, y: 13 },
@@ -597,7 +673,7 @@ export function generateExtraLevels(): LevelDef[] {
           { x: cliffOuterX, y: 13 },
           { x: halfSpan + 2.0, y: 13 },
           { x: halfSpan + 1.4, y: waterLevel + 2.2 },
-          { x: halfSpan + 0.2, y: 2.8 },
+          { x: halfSpan, y: Math.max(2.8, rightRockY + 0.5) },
         ],
       },
     ];
@@ -612,14 +688,58 @@ export function generateExtraLevels(): LevelDef[] {
     let hint = 'Gleichmäßige Dreiecke leiten die Kräfte zuverlässig ab.';
     let towerTopY = 0;
     let archLabel = 'Fachwerk';
+    let mountTag = '';
+
+    // Helper: add a pier polygon & terrain cap
+    const addPierCliff = (px: number, py: number, halfWidth = 0.65) => {
+      cliffs.splice(1, 0, {
+        kind: 'pier',
+        points: [
+          { x: px - halfWidth, y: py },
+          { x: px + halfWidth, y: py },
+          { x: px + halfWidth + 0.7, y: waterLevel + 1.2 },
+          { x: px + halfWidth + 1.25, y: 13 },
+          { x: px - halfWidth - 1.25, y: 13 },
+          { x: px - halfWidth - 0.7, y: waterLevel + 1.2 },
+        ],
+      });
+      terrainSegments.push({ x1: px - halfWidth, y1: py, x2: px + halfWidth, y2: py, driveable: false });
+    };
+
+    // Helper: add a steel/concrete tower polygon
+    const addTowerCliff = (tx: number, topY: number, baseY = 0, halfW = 0.45) => {
+      cliffs.splice(1, 0, {
+        kind: 'tower',
+        points: [
+          { x: tx - halfW, y: topY - 0.25 },
+          { x: tx + halfW, y: topY - 0.25 },
+          { x: tx + halfW + 0.22, y: baseY },
+          { x: tx - halfW - 0.22, y: baseY },
+        ],
+      });
+    };
+
+    // Helper: brace a pier at (px, py) strictly within steel maxLength (4.4m)
+    const addPierBraces = (px: number, py: number, mat: MaterialType) => {
+      if (px - 2 >= -halfSpan) {
+        specs.push({ ax: px, ay: py, bx: px - 2, by: 0, material: mat });
+      }
+      specs.push({ ax: px, ay: py, bx: px, by: 0, material: mat });
+      if (px + 2 <= halfSpan) {
+        specs.push({ ax: px, ay: py, bx: px + 2, by: 0, material: mat });
+      }
+    };
+
+    // Helper: reinforce deck with tall truss height & optional cables for massive late spans
+    const heavyTrussH = extremeTier ? 3.0 : lateTier ? 2.5 : 2.0;
 
     // -------------------------------------------------------------
-    // ARCHETYPE IMPLEMENTATIONS (All verified for 100% stable pass)
+    // ARCHETYPE IMPLEMENTATIONS WITH VARIED PER-LEVEL MOUNTING POINTS
     // -------------------------------------------------------------
     if (arch === 'throughTruss') {
       archLabel = 'Obergurt-Fachwerk';
       availableMaterials = ['road', 'wood', 'steel'];
-      const trussH = 2.0;
+      const trussH = [2.0, 2.5, 3.0][(idx + chapter) % 3];
       towerTopY = -trussH;
       anchors.push(
         { id: 'a_left_top', x: -halfSpan, y: -trussH, fixed: true, anchorKind: 'rock' },
@@ -629,132 +749,224 @@ export function generateExtraLevels(): LevelDef[] {
       cliffs[0].points.splice(2, 0, { x: -halfSpan - 0.5, y: -trussH - 0.3 });
       cliffs[1].points.splice(cliffs[1].points.length - 2, 0, { x: halfSpan + 0.5, y: -trussH - 0.3 });
 
-      // Road deck
+      // Add asymmetric extra lower rock anchors on alternating levels
+      const addLowL = idx % 2 === 0 || lateTier;
+      const addLowR = idx % 3 !== 0 || lateTier;
+      if (addLowL) {
+        anchors.push({ id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' });
+      }
+      if (addLowR) {
+        anchors.push({ id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' });
+      }
+      // Mid pier on very heavy wide throughTruss spans (16m+)
+      const addMidTT = span >= 16 && (hasHeavy || lateTier);
+      const midTTX = deckXs[Math.floor(panels / 2)];
+      if (addMidTT) {
+        anchors.push({ id: 'a_tt_mid', x: midTTX, y: 2.5, fixed: true, anchorKind: 'rock' });
+        addPierCliff(midTTX, 2.5, 0.62);
+      }
+
       for (let i = 0; i < panels; i++) {
         specs.push({ ax: -halfSpan + i * 2, ay: 0, bx: -halfSpan + (i + 1) * 2, by: 0, material: 'road' });
-      }
-      // Top chord anchored directly into high cliff rock
-      for (let i = 0; i < panels; i++) {
         specs.push({ ax: -halfSpan + i * 2, ay: -trussH, bx: -halfSpan + (i + 1) * 2, by: -trussH, material: 'steel' });
       }
-      // Vertical posts
       for (let i = 0; i <= panels; i++) {
         specs.push({ ax: -halfSpan + i * 2, ay: 0, bx: -halfSpan + i * 2, by: -trussH, material: 'steel' });
       }
-      // Diagonals
       for (let i = 0; i < panels; i++) {
-        if (i < panels / 2) {
+        if (lateTier || span >= 16) {
+          specs.push({ ax: -halfSpan + i * 2, ay: 0, bx: -halfSpan + (i + 1) * 2, by: -trussH, material: 'steel' });
+          specs.push({ ax: -halfSpan + i * 2, ay: -trussH, bx: -halfSpan + (i + 1) * 2, by: 0, material: 'steel' });
+        } else if (i < panels / 2) {
           specs.push({ ax: -halfSpan + i * 2, ay: 0, bx: -halfSpan + (i + 1) * 2, by: -trussH, material: 'steel' });
         } else {
           specs.push({ ax: -halfSpan + i * 2, ay: -trussH, bx: -halfSpan + (i + 1) * 2, by: 0, material: 'steel' });
         }
       }
-      hint = 'Das Obergurt-Fachwerk verankert sich in den hohen Felswänden und trägt die Fahrbahn von oben.';
+      if (addLowL) specs.push({ ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: 'steel' });
+      if (addLowR) specs.push({ ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: 'steel' });
+      if (addMidTT) addPierBraces(midTTX, 2.5, 'steel');
+      mountTag = `Anker ${trussH.toFixed(1)} m hoch`;
+      hint = 'Hohe Felsanker tragen den Obergurt – kombiniere sie mit den unteren Streben!';
     } else if (arch === 'arch') {
       archLabel = 'Druckbogen';
       availableMaterials = ['road', 'wood', 'steel'];
-      const springY = 2.5;
+      const springY = [2.0, 2.5, 3.0, 3.5][(idx * 2 + offset) % 4];
+      const springR = Math.min(3.5, Math.max(2.0, rightRockY));
+      const useAsymArch = idx % 2 === 1 && span >= 12;
+      const actualRightY = useAsymArch ? springR : springY;
+      const archRise = [1.4, 1.8, 2.2][(idx + chapter) % 3];
+
       anchors.push(
         { id: 'a_left_arch', x: -halfSpan, y: springY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_arch', x: halfSpan, y: springY, fixed: true, anchorKind: 'rock' }
+        { id: 'a_right_arch', x: halfSpan, y: actualRightY, fixed: true, anchorKind: 'rock' }
       );
-      // Road deck
+      // Central pier support on heavy/wide arches (14m+) keeps steel arch ribs crisp under massive thrust
+      const addArchMid = span >= 14;
+      const midX = deckXs[Math.floor(panels / 2)];
+      if (addArchMid) {
+        const midY = 2.5;
+        anchors.push({ id: 'a_arch_mid', x: midX, y: midY, fixed: true, anchorKind: 'rock' });
+        addPierCliff(midX, midY, 0.58);
+      }
+
       for (let i = 0; i < panels; i++) {
         specs.push({ ax: -halfSpan + i * 2, ay: 0, bx: -halfSpan + (i + 1) * 2, by: 0, material: 'road' });
       }
-      // Parabolic arch nodes snapped to grid
       const archPts: Array<{ x: number; y: number }> = [];
       for (let i = 0; i <= panels; i++) {
         const x = -halfSpan + i * 2;
+        const frac = i / panels;
+        const baseY = springY + (actualRightY - springY) * frac;
         const rel = x / halfSpan;
-        const y = i === 0 || i === panels ? springY : Math.round((springY - 1.5 * (1 - rel * rel)) * 2) / 2;
+        const rawY = baseY - archRise * (1 - rel * rel);
+        const y = i === 0 ? springY : i === panels ? actualRightY : Math.max(0.8, Math.round(rawY * 2) / 2);
         archPts.push({ x, y });
       }
-      // Arch ribs
       for (let i = 0; i < archPts.length - 1; i++) {
         specs.push({ ax: archPts[i].x, ay: archPts[i].y, bx: archPts[i + 1].x, by: archPts[i + 1].y, material: 'steel' });
       }
-      // Vertical spandrel posts
       for (let i = 1; i < archPts.length - 1; i++) {
         specs.push({ ax: archPts[i].x, ay: archPts[i].y, bx: archPts[i].x, by: 0, material: 'steel' });
       }
-      // Cross braces
       for (let i = 0; i < panels; i++) {
         specs.push({ ax: archPts[i].x, ay: archPts[i].y, bx: archPts[i + 1].x, by: 0, material: 'steel' });
         specs.push({ ax: archPts[i].x, ay: 0, bx: archPts[i + 1].x, by: archPts[i + 1].y, material: 'steel' });
       }
-      hint = 'Der Bogen leitet Druckkräfte direkt in die massiven Felsanker ab.';
+      // Extra steel tie/rib reinforcement on shore panels so abutments never buckle under wind/heavy convoys
+      specs.push(
+        { ax: -halfSpan, ay: 0, bx: -halfSpan + 2, by: -2.0, material: 'steel' },
+        { ax: -halfSpan + 2, ay: -2.0, bx: -halfSpan + 2, by: 0, material: 'steel' },
+        { ax: halfSpan, ay: 0, bx: halfSpan - 2, by: -2.0, material: 'steel' },
+        { ax: halfSpan - 2, ay: -2.0, bx: halfSpan - 2, by: 0, material: 'steel' }
+      );
+      if (addArchMid) {
+        addPierBraces(midX, 2.5, 'steel');
+      }
+      mountTag = useAsymArch ? 'Asymmetrischer Bogen' : `Kämpfer ${springY.toFixed(1)} m`;
+      hint = 'Der Bogen leitet die Druckkräfte direkt in die unterschiedlich tiefen Felsanker ab.';
     } else if (arch === 'cantilever') {
       archLabel = 'Freivorbau';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
-      const braceY = 2.0;
       anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: braceY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: braceY, fixed: true, anchorKind: 'rock' }
+        { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' }
       );
-      const chordMat: MaterialType = hasHeavy || chapter >= 4 ? 'steel' : 'wood';
+      // Taller proper cable-angle towers on late cantilevers + mid pier support on 16m+ spans
+      const addBackstay = chapter >= 3 && idx % 2 === 0;
+      const bsOff = [2.0, 2.5, 3.0][idx % 3];
+      if (addBackstay) {
+        towerTopY = -4.8;
+        anchors.push(
+          { id: 'a_ct_l', x: -halfSpan, y: towerTopY, fixed: true, anchorKind: 'tower' },
+          { id: 'a_ct_bsl', x: -halfSpan - bsOff, y: 0, fixed: true, anchorKind: 'rock' },
+          { id: 'a_ct_r', x: halfSpan, y: towerTopY, fixed: true, anchorKind: 'tower' },
+          { id: 'a_ct_bsr', x: halfSpan + bsOff, y: 0, fixed: true, anchorKind: 'rock' }
+        );
+        addTowerCliff(-halfSpan, towerTopY, 0, 0.38);
+        addTowerCliff(halfSpan, towerTopY, 0, 0.38);
+      }
+      const addMidC = span >= 16;
+      const midCX = deckXs[Math.floor(panels / 2)];
+      if (addMidC) {
+        anchors.push({ id: 'a_ct_mid', x: midCX, y: 2.5, fixed: true, anchorKind: 'rock' });
+        addPierCliff(midCX, 2.5, 0.6);
+      }
+      const chordMat: MaterialType = hasHeavy || chapter >= 3 || span >= 14 || leftRockY > 1.8 || rightRockY > 1.8 ? 'steel' : 'wood';
+      const lUseSteel = leftRockY > 1.8 || chordMat === 'steel';
+      const rUseSteel = rightRockY > 1.8 || chordMat === 'steel';
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
+          height: heavyTrussH,
           chordMaterial: chordMat,
-          webMaterial: hasHeavy ? 'steel' : 'wood',
+          webMaterial: hasHeavy || span >= 14 || lateTier ? 'steel' : 'wood',
+          xBrace: lateTier,
         }),
-        // Double cantilever braces reaching 2m and 4m out from each shore
-        { ax: -halfSpan, ay: braceY, bx: -halfSpan + 2, by: 0, material: 'steel' },
-        { ax: -halfSpan, ay: braceY, bx: -halfSpan + 4, by: 0, material: 'steel' },
-        { ax: halfSpan, ay: braceY, bx: halfSpan - 2, by: 0, material: 'steel' },
-        { ax: halfSpan, ay: braceY, bx: halfSpan - 4, by: 0, material: 'steel' },
+        { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: lUseSteel ? 'steel' : 'wood' },
+        { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: rUseSteel ? 'steel' : 'wood' },
       ];
-      hint = 'Kragträger wachsen von beiden Felswänden aufeinander zu und stützen das Mittelfeld.';
+      if (addMidC) {
+        addPierBraces(midCX, 2.5, 'steel');
+      }
+      if (addBackstay) {
+        specs.push(
+          { ax: -halfSpan, ay: towerTopY, bx: -halfSpan - bsOff, by: 0, material: 'cable' },
+          { ax: halfSpan, ay: towerTopY, bx: halfSpan + bsOff, by: 0, material: 'cable' },
+          { ax: -halfSpan, ay: towerTopY, bx: -halfSpan + 4, by: 0, material: 'cable' },
+          { ax: halfSpan, ay: towerTopY, bx: halfSpan - 4, by: 0, material: 'cable' }
+        );
+      }
+      mountTag = addBackstay ? 'Zwillings-Kraganker' : `Fels ${leftRockY.toFixed(1)}/${rightRockY.toFixed(1)} m`;
+      hint = 'Kragträger stützen sich von unterschiedlich tiefen Felsankern aufeinander ab.';
     } else if (arch === 'asymmetricTower') {
       archLabel = 'Schrägkabel-Pylon';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
-      towerTopY = -5.0;
+      // Alternate tower side LEFT vs RIGHT, height, and backstay distance!
+      const towerOnRight = idx % 2 === 1;
+      const side = towerOnRight ? 1 : -1;
+      towerTopY = -([4.5, 5.0, 5.5][(idx + chapter) % 3]);
+      const bsDist = [2.0, 2.5, 3.0][(idx * 2 + offset) % 3];
+      const oppRockY = towerOnRight ? leftRockY : rightRockY;
+      const towerRockY = towerOnRight ? rightRockY : leftRockY;
+      const tx = side * halfSpan;
+      const oppX = -side * halfSpan;
+
       anchors.push(
-        { id: 'a_tower_l', x: -halfSpan, y: towerTopY, fixed: true, anchorKind: 'tower' },
-        { id: 'a_backstay', x: -halfSpan - 2.5, y: 0, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: 2.0, fixed: true, anchorKind: 'rock' }
+        { id: 'a_tower_main', x: tx, y: towerTopY, fixed: true, anchorKind: 'tower' },
+        { id: 'a_backstay', x: tx + side * bsDist, y: 0, fixed: true, anchorKind: 'rock' },
+        { id: 'a_opp_low', x: oppX, y: oppRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_tower_low', x: tx, y: towerRockY, fixed: true, anchorKind: 'rock' }
       );
-      cliffs.splice(1, 0, {
-        kind: 'tower',
-        points: [
-          { x: -halfSpan - 0.5, y: towerTopY - 0.25 },
-          { x: -halfSpan + 0.5, y: towerTopY - 0.25 },
-          { x: -halfSpan + 0.7, y: 0 },
-          { x: -halfSpan - 0.7, y: 0 },
-        ],
-      });
+      addTowerCliff(tx, towerTopY, 0, 0.48);
+
+      // Extra mid pier on wide asymmetric spans (16m+)
+      const midPierX = span >= 16 ? deckXs[Math.floor(panels / 2)] : null;
+      if (midPierX !== null) {
+        anchors.push({ id: 'a_asym_pier', x: midPierX, y: 2.5, fixed: true, anchorKind: 'rock' });
+        addPierCliff(midPierX, 2.5, 0.6);
+      }
 
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
+          height: heavyTrussH,
           chordMaterial: 'steel',
           webMaterial: 'steel',
+          xBrace: lateTier,
         }),
-        // Backstay cable anchors tower firmly to shore rock
-        { ax: -halfSpan, ay: towerTopY, bx: -halfSpan - 2.5, by: 0, material: 'cable' },
-        // Right shore rock brace
-        { ax: halfSpan, ay: 2.0, bx: halfSpan - 2, by: 0, material: 'steel' },
+        { ax: tx, ay: towerTopY, bx: tx + side * bsDist, by: 0, material: 'cable' },
+        { ax: oppX, ay: oppRockY, bx: oppX - side * 2, by: 0, material: 'steel' },
+        { ax: tx, ay: towerRockY, bx: tx - side * 2, by: 0, material: 'steel' },
       ];
-      // Radiating stays across deck
-      for (let step = 2; step <= Math.min(8, span - 2); step += 2) {
-        specs.push({ ax: -halfSpan, ay: towerTopY, bx: -halfSpan + step, by: 0, material: 'cable' });
+      if (midPierX !== null) {
+        addPierBraces(midPierX, 2.5, 'steel');
       }
-      hint = 'Der hohe Pylon trägt die Brücke mit Seilen; das Rückhalte-Seil im Fels verhindert das Verbiegen.';
+      // Radiating stay cables starting at step=4 so road deck next to pylon never over-compresses
+      for (let step = 4; step <= span - 2; step += 2) {
+        const targetX = tx - side * step;
+        if (Math.hypot(targetX - tx, 0 - towerTopY) <= 8.4) {
+          specs.push({ ax: tx, ay: towerTopY, bx: targetX, by: 0, material: 'cable' });
+        }
+      }
+      mountTag = towerOnRight ? `Pylon rechts (${Math.abs(towerTopY).toFixed(1)} m)` : `Pylon links (${Math.abs(towerTopY).toFixed(1)} m)`;
+      hint = `Einzelpylon ${towerOnRight ? 'rechts' : 'links'}! Verankere das Rückhalteseil fest im Uferfels.`;
     } else if (arch === 'woodChallenge') {
       archLabel = 'Holz-Meister';
       availableMaterials = ['road', 'wood', 'cable'];
-      const braceY = 2.0;
       anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: braceY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: braceY, fixed: true, anchorKind: 'rock' }
+        { id: 'a_left_low', x: -halfSpan, y: leftWoodRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rightWoodRockY, fixed: true, anchorKind: 'rock' }
       );
+      const midAnchorX = deckXs[Math.floor(panels / 2)];
+      const midY = 2.0;
+      anchors.push({ id: 'a_wood_mid', x: midAnchorX, y: midY, fixed: true, anchorKind: 'rock' });
+      addPierCliff(midAnchorX, midY, 0.55);
+
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
@@ -763,328 +975,356 @@ export function generateExtraLevels(): LevelDef[] {
           height: 2.0,
           chordMaterial: 'wood',
           webMaterial: 'wood',
+          xBrace: chapter >= 4,
         }),
-        // Wood shore braces
-        { ax: -halfSpan, ay: braceY, bx: -halfSpan + 2, by: 0, material: 'wood' },
-        { ax: halfSpan, ay: braceY, bx: halfSpan - 2, by: 0, material: 'wood' },
-        // Inverted King Post with tension cables
-        { ax: 0, ay: braceY, bx: 0, by: 0, material: 'wood' },
-        { ax: 0, ay: braceY, bx: -2, by: 0, material: 'wood' },
-        { ax: 0, ay: braceY, bx: 2, by: 0, material: 'wood' },
-        { ax: -halfSpan, ay: braceY, bx: 0, by: braceY, material: 'cable' },
-        { ax: halfSpan, ay: braceY, bx: 0, by: braceY, material: 'cable' },
+        { ax: -halfSpan, ay: leftWoodRockY, bx: -halfSpan + 2, by: 0, material: 'wood' },
+        { ax: halfSpan, ay: rightWoodRockY, bx: halfSpan - 2, by: 0, material: 'wood' },
+        { ax: midAnchorX, ay: midY, bx: midAnchorX, by: 0, material: 'wood' },
+        { ax: midAnchorX, ay: midY, bx: midAnchorX - 2, by: 0, material: 'wood' },
+        { ax: midAnchorX, ay: midY, bx: midAnchorX + 2, by: 0, material: 'wood' },
+        { ax: -halfSpan, ay: leftWoodRockY, bx: midAnchorX, by: midY, material: 'cable' },
+        { ax: halfSpan, ay: rightWoodRockY, bx: midAnchorX, by: midY, material: 'cable' },
       ];
-      hint = 'Kein Stahl verfügbar! Baue saubere Holzdreiecke und nutze Seile für die Zugbänder.';
+      mountTag = `Holz-Stütze bei x=${midAnchorX}`;
+      hint = 'Kein Stahl verfügbar! Nutze den versetzten Felssockel und Zugseile unter dem Holzdeck.';
     } else if (arch === 'triplePier') {
       archLabel = 'Dreipfeiler-Viadukt';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
-      const pierY = 2.0;
+      // Pick 3 distinct interior deck nodes so pier spacing varies every single level!
+      const p1Idx = 2 + (idx % 2);
+      const p2Idx = Math.floor(panels / 2) + ((idx % 3) - 1);
+      const p3Idx = panels - 2 - ((idx + 1) % 2);
+      const rawIndices = Array.from(
+        new Set([
+          Math.max(1, Math.min(panels - 4, p1Idx)),
+          Math.max(2, Math.min(panels - 3, p2Idx)),
+          Math.max(3, Math.min(panels - 2, p3Idx)),
+        ])
+      ).sort((a, b) => a - b);
+      // Guarantee at least 3 distinct well-spaced piers
+      const pierIndices =
+        rawIndices.length === 3 &&
+        rawIndices[1] - rawIndices[0] >= 2 &&
+        rawIndices[2] - rawIndices[1] >= 2
+          ? rawIndices
+          : [2, Math.floor(panels / 2), panels - 2];
+
+      const pierYs = pierIndices.map((_, pi) => [1.5, 2.0, 2.5, 3.0][(idx + pi * 2 + chapter) % 4]);
+
       anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_p1', x: -4, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_p2', x: 0, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_p3', x: 4, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: pierY, fixed: true, anchorKind: 'rock' }
+        { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' }
       );
-      [-4, 0, 4].forEach((px) => {
-        cliffs.splice(1, 0, {
-          kind: 'pier',
-          points: [
-            { x: px - 0.65, y: pierY },
-            { x: px + 0.65, y: pierY },
-            { x: px + 1.35, y: waterLevel + 1.2 },
-            { x: px + 1.9, y: 13 },
-            { x: px - 1.9, y: 13 },
-            { x: px - 1.35, y: waterLevel + 1.2 },
-          ],
-        });
-        terrainSegments.push({ x1: px - 0.65, y1: pierY, x2: px + 0.65, y2: pierY, driveable: false });
+      pierIndices.forEach((dIdx, pi) => {
+        const px = deckXs[dIdx];
+        const py = pierYs[pi];
+        anchors.push({ id: `a_p${pi + 1}`, x: px, y: py, fixed: true, anchorKind: 'rock' });
+        addPierCliff(px, py, 0.62);
       });
+
+      // Level 100 Grand Finale gets twin pylons ON the outer piers for a legendary hybrid viaduct!
+      const isFinale = levelNum === 100;
+      if (isFinale) {
+        towerTopY = -5.5;
+        const t1x = deckXs[pierIndices[0]];
+        const t2x = deckXs[pierIndices[2]];
+        anchors.push(
+          { id: 'a_fin_t1', x: t1x, y: towerTopY, fixed: true, anchorKind: 'tower' },
+          { id: 'a_fin_t2', x: t2x, y: towerTopY, fixed: true, anchorKind: 'tower' }
+        );
+        addTowerCliff(t1x, towerTopY, pierYs[0], 0.42);
+        addTowerCliff(t2x, towerTopY, pierYs[2], 0.42);
+      }
 
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
+          height: isFinale ? 3.0 : heavyTrussH,
           chordMaterial: 'steel',
           webMaterial: 'steel',
+          xBrace: lateTier || isFinale,
         }),
-        { ax: -halfSpan, ay: pierY, bx: -halfSpan + 2, by: 0, material: 'steel' },
-        { ax: halfSpan, ay: pierY, bx: halfSpan - 2, by: 0, material: 'steel' },
+        { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: 'steel' },
+        { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: 'steel' },
       ];
-      [-4, 0, 4].forEach((px) => {
-        specs.push({ ax: px, ay: pierY, bx: px - 2, by: 0, material: 'steel' });
-        specs.push({ ax: px, ay: pierY, bx: px, by: 0, material: 'steel' });
-        specs.push({ ax: px, ay: pierY, bx: px + 2, by: 0, material: 'steel' });
+      pierIndices.forEach((dIdx, pi) => {
+        addPierBraces(deckXs[dIdx], pierYs[pi], 'steel');
       });
-      hint = 'Drei Strompfeiler unterteilen das Tal in gleichmäßige kurze Felder.';
+      if (isFinale) {
+        const t1x = deckXs[pierIndices[0]];
+        const t2x = deckXs[pierIndices[2]];
+        for (const tx of [t1x, t2x]) {
+          for (const dx of [-6, -4, -2, 2, 4, 6]) {
+            const targetX = tx + dx;
+            if (targetX >= -halfSpan && targetX <= halfSpan && Math.hypot(dx, -towerTopY) <= 8.4) {
+              specs.push({ ax: tx, ay: towerTopY, bx: targetX, by: 0, material: 'cable' });
+            }
+          }
+        }
+      }
+      mountTag = isFinale
+        ? '28 m Mega-Viadukt'
+        : `Pfeiler ${pierIndices.map((d) => deckXs[d]).join('/')}`;
+      hint = isFinale
+        ? 'Das Jahrhundertbauwerk! Drei Pfeiler, zwei Pylone, Sturm & 4-Fahrzeug-Armada.'
+        : 'Versetzte Strompfeiler auf unterschiedlichen Höhen – passe jedes Feld individuell an.';
     } else if (arch === 'twinPier') {
       archLabel = 'Zwillingspfeiler';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
-      const pX = 4;
-      const pierY = 2.0;
-      anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_pier_l', x: -pX, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_pier_r', x: pX, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: pierY, fixed: true, anchorKind: 'rock' }
-      );
-      cliffs.splice(
-        1,
-        0,
-        {
-          kind: 'pier',
-          points: [
-            { x: -pX - 0.65, y: pierY },
-            { x: -pX + 0.65, y: pierY },
-            { x: -pX + 1.35, y: waterLevel + 1.2 },
-            { x: -pX + 1.9, y: 13 },
-            { x: -pX - 1.9, y: 13 },
-            { x: -pX - 1.35, y: waterLevel + 1.2 },
-          ],
-        },
-        {
-          kind: 'pier',
-          points: [
-            { x: pX - 0.65, y: pierY },
-            { x: pX + 0.65, y: pierY },
-            { x: pX + 1.35, y: waterLevel + 1.2 },
-            { x: pX + 1.9, y: 13 },
-            { x: pX - 1.9, y: 13 },
-            { x: pX - 1.35, y: waterLevel + 1.2 },
-          ],
-        }
-      );
-      terrainSegments.push(
-        { x1: -pX - 0.65, y1: pierY, x2: -pX + 0.65, y2: pierY, driveable: false },
-        { x1: pX - 0.65, y1: pierY, x2: pX + 0.65, y2: pierY, driveable: false }
-      );
+      // Vary both spacing AND asymmetry AND pier elevations!
+      const pLIdx = 2 + (idx % Math.max(1, Math.floor(panels / 2) - 2));
+      const pRIdx = panels - 2 - ((idx + 1) % Math.max(1, Math.floor(panels / 2) - 2));
+      const pLX = deckXs[Math.min(pLIdx, Math.floor(panels / 2) - 1)];
+      const pRX = deckXs[Math.max(pRIdx, Math.floor(panels / 2) + 1)];
+      const pLY = [1.5, 2.0, 2.5, 3.0][(idx + chapter) % 4];
+      const pRY = [1.5, 2.0, 2.5, 3.0][(idx * 3 + 2) % 4];
 
-      const chordMat: MaterialType = hasHeavy || chapter >= 5 ? 'steel' : 'wood';
+      anchors.push(
+        { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_pier_l', x: pLX, y: pLY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_pier_r', x: pRX, y: pRY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' }
+      );
+      addPierCliff(pLX, pLY, 0.62);
+      addPierCliff(pRX, pRY, 0.62);
+
+      const needSteel = hasHeavy || chapter >= 4 || Math.max(leftRockY, rightRockY, pLY, pRY) > 1.8;
+      const chordMat: MaterialType = needSteel ? 'steel' : 'wood';
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
+          height: needSteel ? heavyTrussH : 2.0,
           chordMaterial: chordMat,
-          webMaterial: hasHeavy ? 'steel' : 'wood',
+          webMaterial: hasHeavy || lateTier ? 'steel' : 'wood',
+          xBrace: lateTier,
         }),
-        { ax: -halfSpan, ay: pierY, bx: -halfSpan + 2, by: 0, material: chordMat },
-        { ax: halfSpan, ay: pierY, bx: halfSpan - 2, by: 0, material: chordMat },
-        { ax: -pX, ay: pierY, bx: -pX - 2, by: 0, material: chordMat },
-        { ax: -pX, ay: pierY, bx: -pX, by: 0, material: chordMat },
-        { ax: -pX, ay: pierY, bx: -pX + 2, by: 0, material: chordMat },
-        { ax: pX, ay: pierY, bx: pX - 2, by: 0, material: chordMat },
-        { ax: pX, ay: pierY, bx: pX, by: 0, material: chordMat },
-        { ax: pX, ay: pierY, bx: pX + 2, by: 0, material: chordMat },
+        { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: chordMat },
+        { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: chordMat },
       ];
-      hint = 'Nutze beide Strompfeiler für eine ruhige Dreifeld-Konstruktion.';
+      addPierBraces(pLX, pLY, chordMat);
+      addPierBraces(pRX, pRY, chordMat);
+      mountTag = `Pfeiler ${pLX}/${pRX} m`;
+      hint = 'Asymmetrische Pfeilerpositionen – das längere Feld benötigt mehr Versteifung.';
     } else if (arch === 'islandTower') {
       archLabel = 'Inselturm';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
-      towerTopY = -4.5;
-      anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: 2.5, fixed: true, anchorKind: 'rock' },
-        { id: 'a_mid_l', x: -1, y: 2.0, fixed: true, anchorKind: 'rock' },
-        { id: 'a_mid_r', x: 1, y: 2.0, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: 2.5, fixed: true, anchorKind: 'rock' },
-        { id: 'a_tower_m', x: 0, y: towerTopY, fixed: true, anchorKind: 'tower' }
-      );
-      cliffs.splice(
-        1,
-        0,
-        {
-          kind: 'pier',
-          points: [
-            { x: -1.45, y: 2.0 },
-            { x: 1.45, y: 2.0 },
-            { x: 2.2, y: waterLevel + 1.2 },
-            { x: 2.8, y: 13 },
-            { x: -2.8, y: 13 },
-            { x: -2.2, y: waterLevel + 1.2 },
-          ],
-        },
-        {
-          kind: 'tower',
-          points: [
-            { x: -0.45, y: towerTopY - 0.25 },
-            { x: 0.45, y: towerTopY - 0.25 },
-            { x: 0.7, y: 2.0 },
-            { x: -0.7, y: 2.0 },
-          ],
-        }
-      );
-      terrainSegments.push({ x1: -1.45, y1: 2.0, x2: 1.45, y2: 2.0, driveable: false });
+      // Shift the island pier and central pylon off-center!
+      const centerSlot = Math.floor(panels / 2) + (idx % 3 === 0 ? -1 : idx % 3 === 1 ? 0 : 1);
+      const safeSlot = Math.max(2, Math.min(panels - 2, centerSlot));
+      const islandX = deckXs[safeSlot];
+      const islandY = [1.5, 2.0, 2.5, 3.0][(idx + offset) % 4];
+      towerTopY = -([4.0, 4.5, 5.0, 5.5][(idx * 2 + chapter) % 4]);
 
-      const chordMat: MaterialType = hasHeavy || chapter >= 5 ? 'steel' : 'wood';
+      anchors.push(
+        { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_mid_l', x: islandX - 1, y: islandY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_mid_r', x: islandX + 1, y: islandY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_tower_m', x: islandX, y: towerTopY, fixed: true, anchorKind: 'tower' }
+      );
+      addPierCliff(islandX, islandY, 1.45);
+      addTowerCliff(islandX, towerTopY, islandY, 0.45);
+
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
-          chordMaterial: chordMat,
-          webMaterial: hasHeavy ? 'steel' : 'wood',
+          height: heavyTrussH,
+          chordMaterial: hasHeavy || chapter >= 4 ? 'steel' : 'wood',
+          webMaterial: hasHeavy || lateTier ? 'steel' : 'wood',
+          xBrace: lateTier,
         }),
-        { ax: -1, ay: 2.0, bx: -2, by: 0, material: 'steel' },
-        { ax: -1, ay: 2.0, bx: 0, by: 0, material: 'steel' },
-        { ax: 1, ay: 2.0, bx: 0, by: 0, material: 'steel' },
-        { ax: 1, ay: 2.0, bx: 2, by: 0, material: 'steel' },
-        { ax: -halfSpan, ay: 2.5, bx: -halfSpan + 2, by: 0, material: 'steel' },
-        { ax: halfSpan, ay: 2.5, bx: halfSpan - 2, by: 0, material: 'steel' },
-        { ax: 0, ay: towerTopY, bx: -4, by: 0, material: 'cable' },
-        { ax: 0, ay: towerTopY, bx: 4, by: 0, material: 'cable' },
-        { ax: 0, ay: towerTopY, bx: -6, by: 0, material: 'cable' },
-        { ax: 0, ay: towerTopY, bx: 6, by: 0, material: 'cable' },
+        { ax: islandX - 1, ay: islandY, bx: islandX - 2, by: 0, material: 'steel' },
+        { ax: islandX - 1, ay: islandY, bx: islandX, by: 0, material: 'steel' },
+        { ax: islandX + 1, ay: islandY, bx: islandX, by: 0, material: 'steel' },
+        { ax: islandX + 1, ay: islandY, bx: islandX + 2, by: 0, material: 'steel' },
+        { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: 'steel' },
+        { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: 'steel' },
       ];
-      hint = 'Kombiniere den Mittelpfeiler und Zugseile vom Zentralturm für maximale Spannweite.';
+      for (const dx of [-6, -4, 4, 6]) {
+        const targetX = islandX + dx;
+        if (targetX >= -halfSpan && targetX <= halfSpan && Math.hypot(dx, -towerTopY) <= 8.4) {
+          specs.push({ ax: islandX, ay: towerTopY, bx: targetX, by: 0, material: 'cable' });
+        }
+      }
+      mountTag = `Insel x=${islandX}, Turm ${Math.abs(towerTopY).toFixed(1)} m`;
+      hint = 'Der Inselpfeiler steht versetzt – spanne Schrägseile über die längere Seite!';
     } else if (arch === 'suspension') {
       archLabel = 'Hängebrücke';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
-      towerTopY = -4.5;
+      // Vary left and right tower heights independently AND backstay distances!
+      const tLY = -([3.8, 4.5, 5.0, 5.5][(idx + chapter) % 4]);
+      const tRY = -([3.8, 4.5, 5.0, 5.5][(idx * 3 + 1) % 4]);
+      towerTopY = Math.min(tLY, tRY);
+      const bsL = [2.0, 2.5, 3.0][idx % 3];
+      const bsR = [2.0, 2.5, 3.0][(idx + 1) % 3];
+
       anchors.push(
-        { id: 'a_tower_l', x: -halfSpan, y: towerTopY, fixed: true, anchorKind: 'tower' },
-        { id: 'a_bs_l', x: -halfSpan - 2.5, y: 0, fixed: true, anchorKind: 'rock' },
-        { id: 'a_tower_r', x: halfSpan, y: towerTopY, fixed: true, anchorKind: 'tower' },
-        { id: 'a_bs_r', x: halfSpan + 2.5, y: 0, fixed: true, anchorKind: 'rock' }
+        { id: 'a_tower_l', x: -halfSpan, y: tLY, fixed: true, anchorKind: 'tower' },
+        { id: 'a_bs_l', x: -halfSpan - bsL, y: 0, fixed: true, anchorKind: 'rock' },
+        { id: 'a_tower_r', x: halfSpan, y: tRY, fixed: true, anchorKind: 'tower' },
+        { id: 'a_bs_r', x: halfSpan + bsR, y: 0, fixed: true, anchorKind: 'rock' }
       );
-      cliffs.splice(
-        1,
-        0,
-        {
-          kind: 'tower',
-          points: [
-            { x: -halfSpan - 0.45, y: towerTopY - 0.25 },
-            { x: -halfSpan + 0.45, y: towerTopY - 0.25 },
-            { x: -halfSpan + 0.65, y: 0 },
-            { x: -halfSpan - 0.65, y: 0 },
-          ],
-        },
-        {
-          kind: 'tower',
-          points: [
-            { x: halfSpan - 0.45, y: towerTopY - 0.25 },
-            { x: halfSpan + 0.45, y: towerTopY - 0.25 },
-            { x: halfSpan + 0.65, y: 0 },
-            { x: halfSpan - 0.65, y: 0 },
-          ],
-        }
-      );
+      addTowerCliff(-halfSpan, tLY, 0, 0.45);
+      addTowerCliff(halfSpan, tRY, 0, 0.45);
+
+      // Extra mid pier on huge late suspension spans (20m+) for zero-break truck convoys
+      const addMid = span >= 18;
+      const midX = deckXs[Math.floor(panels / 2)];
+      if (addMid) {
+        anchors.push({ id: 'a_susp_mid', x: midX, y: 2.5, fixed: true, anchorKind: 'rock' });
+        addPierCliff(midX, 2.5, 0.6);
+      }
 
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
+          height: heavyTrussH,
           chordMaterial: 'steel',
           webMaterial: 'steel',
+          xBrace: lateTier,
         }),
-        // Backstays
-        { ax: -halfSpan, ay: towerTopY, bx: -halfSpan - 2.5, by: 0, material: 'cable' },
-        { ax: halfSpan, ay: towerTopY, bx: halfSpan + 2.5, by: 0, material: 'cable' },
+        { ax: -halfSpan, ay: tLY, bx: -halfSpan - bsL, by: 0, material: 'cable' },
+        { ax: halfSpan, ay: tRY, bx: halfSpan + bsR, by: 0, material: 'cable' },
       ];
-      // Radiating stay cables
-      for (let step = 2; step <= Math.min(6, halfSpan - 1); step += 2) {
-        specs.push(
-          { ax: -halfSpan, ay: towerTopY, bx: -halfSpan + step, by: 0, material: 'cable' },
-          { ax: halfSpan, ay: towerTopY, bx: halfSpan - step, by: 0, material: 'cable' }
-        );
+      if (addMid) {
+        addPierBraces(midX, 2.5, 'steel');
       }
-      hint = 'Spanne Seile von beiden Pylonen zur Fahrbahn – sie fangen die Biegemomente ab.';
+      for (let step = 2; step <= Math.min(8, halfSpan - 1); step += 2) {
+        if (Math.hypot(step, -tLY) <= 8.4) {
+          specs.push({ ax: -halfSpan, ay: tLY, bx: -halfSpan + step, by: 0, material: 'cable' });
+        }
+        if (Math.hypot(step, -tRY) <= 8.4) {
+          specs.push({ ax: halfSpan, ay: tRY, bx: halfSpan - step, by: 0, material: 'cable' });
+        }
+      }
+      mountTag = tLY !== tRY ? `Türme ${Math.abs(tLY).toFixed(1)}/${Math.abs(tRY).toFixed(1)} m` : `Pylone ${Math.abs(tLY).toFixed(1)} m`;
+      hint = 'Unterschiedlich hohe Pylone und Rückhalteanker – halte alle Zugseile symmetrisch straff!';
     } else if (arch === 'pier') {
       archLabel = 'Mittelpfeiler';
       availableMaterials = chapter >= 3 ? ['road', 'wood', 'steel', 'cable'] : ['road', 'wood', 'steel'];
-      const pierY = 2.0;
-      anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_pier', x: 0, y: pierY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: pierY, fixed: true, anchorKind: 'rock' }
-      );
-      cliffs.splice(1, 0, {
-        kind: 'pier',
-        points: [
-          { x: -0.65, y: pierY },
-          { x: 0.65, y: pierY },
-          { x: 1.4, y: waterLevel + 1.2 },
-          { x: 2.0, y: 13 },
-          { x: -2.0, y: 13 },
-          { x: -1.4, y: waterLevel + 1.2 },
-        ],
-      });
-      terrainSegments.push({ x1: -0.65, y1: pierY, x2: 0.65, y2: pierY, driveable: false });
+      // Offset the pier left/right across levels instead of always x=0!
+      const pSlot = Math.max(2, Math.min(panels - 2, Math.floor(panels / 2) + ((idx % 3) - 1)));
+      const pierX = deckXs[pSlot];
+      const pierY = [1.5, 2.0, 2.5, 3.0][(idx * 2 + chapter) % 4];
 
-      const mat: MaterialType = hasHeavy || chapter >= 4 ? 'steel' : 'wood';
+      anchors.push(
+        { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_pier', x: pierX, y: pierY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' }
+      );
+      addPierCliff(pierX, pierY, 0.65);
+
+      const needSteel = hasHeavy || chapter >= 3 || Math.max(leftRockY, rightRockY, pierY) > 1.8;
+      const mat: MaterialType = needSteel ? 'steel' : 'wood';
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
+          height: needSteel ? heavyTrussH : 2.0,
           chordMaterial: mat,
-          webMaterial: hasHeavy ? 'steel' : 'wood',
+          webMaterial: hasHeavy || lateTier ? 'steel' : 'wood',
+          xBrace: lateTier,
         }),
-        { ax: -halfSpan, ay: pierY, bx: -halfSpan + 2, by: 0, material: mat },
-        { ax: halfSpan, ay: pierY, bx: halfSpan - 2, by: 0, material: mat },
-        { ax: 0, ay: pierY, bx: -2, by: 0, material: mat },
-        { ax: 0, ay: pierY, bx: 0, by: 0, material: mat },
-        { ax: 0, ay: pierY, bx: 2, by: 0, material: mat },
+        { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: mat },
+        { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: mat },
       ];
-      hint = 'Stütze die Brücke auf dem Mittelpfeiler ab, um die Spannweite zu halbieren.';
+      addPierBraces(pierX, pierY, mat);
+      mountTag = `Pfeiler x=${pierX}, y=${pierY.toFixed(1)}`;
+      hint = 'Der versetzte Pfeiler teilt die Brücke ungleich – verstärke die längere Öffnung!';
     } else if (arch === 'convoy' || arch === 'steelHeavy') {
       archLabel = arch === 'convoy' ? 'Schwerlast-Konvoi' : 'Schwerlast-Träger';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
-      const braceY = 2.0;
       anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: braceY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: braceY, fixed: true, anchorKind: 'rock' }
+        { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' }
       );
+      const useTwinHeavyPiers = span >= 20 && vehicleTypes.length >= 3;
+      const addHeavyPier = !useTwinHeavyPiers && span >= 16;
+      const midX = deckXs[Math.floor(panels / 2)];
+      const hp1X = deckXs[Math.max(2, Math.floor(panels / 3))];
+      const hp2X = deckXs[Math.min(panels - 2, Math.ceil((panels * 2) / 3))];
+      const hp1Y = [2.0, 2.5, 3.0][(idx + chapter) % 3];
+      const hp2Y = [2.0, 2.5, 3.0][(idx * 2 + 1) % 3];
+
+      if (useTwinHeavyPiers) {
+        anchors.push(
+          { id: 'a_h_p1', x: hp1X, y: hp1Y, fixed: true, anchorKind: 'rock' },
+          { id: 'a_h_p2', x: hp2X, y: hp2Y, fixed: true, anchorKind: 'rock' }
+        );
+        addPierCliff(hp1X, hp1Y, 0.68);
+        addPierCliff(hp2X, hp2Y, 0.68);
+      } else if (addHeavyPier) {
+        const py = hp1Y;
+        anchors.push({ id: 'a_h_pier', x: midX, y: py, fixed: true, anchorKind: 'rock' });
+        addPierCliff(midX, py, 0.68);
+      }
+
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.5,
+          height: extremeTier ? 3.0 : 2.5,
           chordMaterial: 'steel',
           webMaterial: 'steel',
+          xBrace: lateTier,
         }),
-        { ax: -halfSpan, ay: braceY, bx: -halfSpan + 2, by: 0, material: 'steel' },
-        { ax: halfSpan, ay: braceY, bx: halfSpan - 2, by: 0, material: 'steel' },
+        { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: 'steel' },
+        { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: 'steel' },
       ];
-      hint = 'Mehrere Fahrzeuge erzeugen hohe Stoßlasten – das tragende Fachwerk muss aus Stahl bestehen.';
+      if (useTwinHeavyPiers) {
+        addPierBraces(hp1X, hp1Y, 'steel');
+        addPierBraces(hp2X, hp2Y, 'steel');
+      } else if (addHeavyPier) {
+        const py = anchors.find((a) => a.id === 'a_h_pier')!.y;
+        addPierBraces(midX, py, 'steel');
+      }
+      mountTag = useTwinHeavyPiers
+        ? `Schwerlast-Pfeiler ${hp1X}/${hp2X}`
+        : `Fels ${leftRockY.toFixed(1)}/${rightRockY.toFixed(1)} m`;
+      hint = 'Extreme Tonnage! Nur ein vollverstrebtes Stahl-Fachwerk hält diesem Konvoi stand.';
     } else if (arch === 'highSpeed') {
       archLabel = 'Schnellstraße';
       availableMaterials = ['road', 'wood', 'steel', 'cable'];
-      const braceY = 2.0;
       anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: braceY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: braceY, fixed: true, anchorKind: 'rock' }
+        { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' }
       );
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
           endX: halfSpan,
           panels,
-          height: 2.0,
+          height: heavyTrussH,
           chordMaterial: 'steel',
           webMaterial: 'steel',
+          xBrace: chapter >= 4,
         }),
-        { ax: -halfSpan, ay: braceY, bx: -halfSpan + 2, by: 0, material: 'steel' },
-        { ax: halfSpan, ay: braceY, bx: halfSpan - 2, by: 0, material: 'steel' },
+        { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: 'steel' },
+        { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: 'steel' },
       ];
+      mountTag = `Fels ${leftRockY.toFixed(1)}/${rightRockY.toFixed(1)} m`;
       hint = 'Hohe Geschwindigkeit verlangt eine absolut biegesteife Fahrbahn ohne Durchhang.';
     } else {
-      // Standard brace
       archLabel = 'Felsstreben';
       availableMaterials = chapter >= 1 ? ['road', 'wood', 'steel'] : ['road', 'wood'];
-      const braceY = 2.0;
+      const needSteel = chapter >= 2 || hasHeavy || Math.max(leftRockY, rightRockY) > 1.8;
+      const lRY = needSteel ? leftRockY : leftWoodRockY;
+      const rRY = needSteel ? rightRockY : rightWoodRockY;
       anchors.push(
-        { id: 'a_left_low', x: -halfSpan, y: braceY, fixed: true, anchorKind: 'rock' },
-        { id: 'a_right_low', x: halfSpan, y: braceY, fixed: true, anchorKind: 'rock' }
+        { id: 'a_left_low', x: -halfSpan, y: lRY, fixed: true, anchorKind: 'rock' },
+        { id: 'a_right_low', x: halfSpan, y: rRY, fixed: true, anchorKind: 'rock' }
       );
-      const mat: MaterialType = chapter >= 2 || hasHeavy ? 'steel' : 'wood';
+      const mat: MaterialType = needSteel ? 'steel' : 'wood';
       specs = [
         ...createDeckTruss({
           startX: -halfSpan,
@@ -1094,20 +1334,24 @@ export function generateExtraLevels(): LevelDef[] {
           chordMaterial: mat,
           webMaterial: hasHeavy ? 'steel' : 'wood',
         }),
-        { ax: -halfSpan, ay: braceY, bx: -halfSpan + 2, by: 0, material: mat },
-        { ax: halfSpan, ay: braceY, bx: halfSpan - 2, by: 0, material: mat },
+        { ax: -halfSpan, ay: lRY, bx: -halfSpan + 2, by: 0, material: mat },
+        { ax: halfSpan, ay: rRY, bx: halfSpan - 2, by: 0, material: mat },
       ];
-      hint = 'Schräge Druckstreben an den Felsankern entlasten das Fachwerk.';
+      mountTag = `Fels ${lRY.toFixed(1)}/${rRY.toFixed(1)} m`;
+      hint = 'Schräge Druckstreben an unterschiedlich tiefen Felsankern entlasten das Fachwerk.';
     }
 
     const solution = buildBlueprint(anchors, specs);
     const solutionCost = calculateBridgeCost(solution);
-    // Tighter, challenging headroom (14-20%)
-    const headroom = Math.max(1.14, 1.20 - chapter * 0.006);
+    // Drastically tighter budget headroom as levels climb (1.28x in Ch0 -> 1.04x in Ch9 -> 1.03x on L100!)
+    const headroom =
+      levelNum === 100
+        ? 1.03
+        : [1.28, 1.22, 1.18, 1.14, 1.11, 1.09, 1.07, 1.06, 1.05, 1.04][chapter] ?? 1.04;
     const budget = Math.ceil((solutionCost * headroom) / 100) * 100;
 
-    // Spawn vehicles queued along left approach road
-    const speedScale = arch === 'highSpeed' ? 1.45 : 0.98 + (offset % 3) * 0.05;
+    // Spawn vehicles queued along left approach road with drastic progressive weight scaling
+    const speedScale = arch === 'highSpeed' ? 1.5 : 0.98 + (offset % 3) * 0.05;
     const vehicles: VehicleSpec[] = [];
     let cursorX = -(halfSpan + 3.2);
     vehicleTypes.forEach((vt, vi) => {
@@ -1115,48 +1359,237 @@ export function generateExtraLevels(): LevelDef[] {
         cursorX -= vt === 'truck' ? 4.5 : 3.4;
       }
       vehicles.push(
-        makeVehicle(`v${vi + 1}`, vt, cursorX, goalX, rng, speedScale, vi * 0.95)
+        makeVehicle(`v${vi + 1}`, vt, cursorX, goalX, rng, speedScale, vi * 0.9, massScale)
       );
     });
 
-    const vLabel =
-      vehicleTypes.length === 1
-        ? vehicles[0].label
-        : vehicleTypes.length === 2
-          ? `${vehicles[0].label} & ${vehicles[1].label}`
-          : `${vehicleTypes.length} Fahrzeuge`;
+    const totalTons = (vehicles.reduce((s, v) => s + v.mass, 0) / 1000).toFixed(1).replace('.', ',');
 
-    const minY = towerTopY < 0 ? towerTopY - 1.5 : -5.5;
+    const minY = Math.min(towerTopY < 0 ? towerTopY - 1.5 : -5.5, -(heavyTrussH + 3.2));
+
+    // =====================================================================
+    // UNIQUE PER-LEVEL SPECIAL FEATURES (Landmarks, Wind, Slopes, Vessels,
+    // Pre-built Ruins, Ice, Heavy Gravity, Stars, Sky Moods, Mountain Seeds)
+    // =====================================================================
+    const mountainSeed = levelNum * 73 + chapter * 19 + 11;
+    const skyMood = SKY_MOODS[(levelNum + chapter * 2) % SKY_MOODS.length];
+    const waterList = WATER_DECORS[season];
+    const waterDecor = waterList[(levelNum + offset) % waterList.length];
+
+    const pool = SEASON_LANDMARKS[season];
+    const lmA = pool[(idx * 3 + chapter) % pool.length];
+    let lmB = pool[(idx * 5 + 2 + chapter) % pool.length];
+    if (lmB === lmA) lmB = pool[(idx * 5 + 3) % pool.length];
+
+    const landmarks: LevelLandmark[] = [
+      {
+        kind: lmA,
+        side: lmA === 'waterfall' || lmA === 'rockArch' || lmA === 'dam' ? 'center' : lmA === 'balloon' ? 'sky' : lmA === 'sunkenShip' || lmA === 'iceberg' ? 'water' : 'left',
+        offsetX: lmA === 'waterfall' ? (levelNum === 100 ? 4.0 : 0) : lmA === 'rockArch' || lmA === 'dam' || lmA === 'balloon' || lmA === 'sunkenShip' || lmA === 'iceberg' ? 0 : -3.4,
+        offsetY: lmA === 'waterfall' ? -0.4 : lmA === 'balloon' ? -0.4 : 0,
+        scale: lmA === 'balloon' ? 0.8 : 0.92 + (idx % 3) * 0.08,
+      },
+      {
+        kind: lmB,
+        side: lmB === 'waterfall' || lmB === 'rockArch' || lmB === 'dam' ? 'center' : lmB === 'balloon' ? 'sky' : lmB === 'sunkenShip' || lmB === 'iceberg' ? 'water' : 'right',
+        offsetX: lmB === 'cabin' || lmB === 'castle' || lmB === 'lighthouse' ? 1.8 : lmB === 'sunkenShip' ? 2.4 : 0,
+        offsetY: lmB === 'waterfall' ? -1.8 : lmB === 'balloon' ? -0.6 : 0,
+        scale: lmB === 'balloon' ? 0.72 : 0.9 + ((idx + 1) % 3) * 0.08,
+      },
+    ];
+
+    let specialPick = SPECIAL_ROTATION[(idx * 3 + Math.floor(idx / 5)) % SPECIAL_ROTATION.length];
+    const canSlope = ['truss', 'brace', 'woodChallenge', 'steelHeavy', 'convoy', 'highSpeed'].includes(arch) && !anchors.some((a) => Math.abs(a.x) < halfSpan - 0.1);
+    if (specialPick === 'slope' && !canSlope) specialPick = 'wind';
+    if (specialPick === 'ice' && season !== 'winter') specialPick = 'clearance';
+    if (levelNum === 100) specialPick = 'wind'; // Finale always has gale wind + heavy gravity!
+
+    let wind: WindConfig | undefined;
+    let clearanceZone: ClearanceZone | undefined;
+    let starterBlueprint: BlueprintData | undefined;
+    let bonusStars: BonusStar[] | undefined;
+    let gravityScale: number | undefined;
+    let iceSurface: boolean | undefined;
+    let elevation: LevelElevation | undefined;
+    let specialBadge: SpecialBadge;
+    let specialTag: string;
+
+    if (specialPick === 'wind' || levelNum === 100) {
+      const dir = levelNum % 2 === 0 ? 1 : -1;
+      const strength = Math.min(4.8, 1.8 + chapter * 0.34);
+      wind = {
+        force: Math.round(dir * strength * 10) / 10,
+        gustAmp: 1.1 + chapter * 0.14,
+        gustPeriod: Math.max(2.0, 3.6 - chapter * 0.15),
+        label: strength >= 3.5 ? 'Orkanböen' : dir > 0 ? 'Rückenwind' : 'Gegenwind',
+      };
+      landmarks.push({ kind: 'windsock', side: 'left', offsetX: 0.9, scale: 0.9 });
+      specialBadge = { label: levelNum === 100 ? 'Finale · Orkan' : wind.label, kind: 'wind' };
+      specialTag = wind.label;
+      if (levelNum === 100) {
+        gravityScale = 1.14;
+      }
+    } else if (specialPick === 'clearance') {
+      const kind: ClearanceZone['kind'] =
+        season === 'winter'
+          ? 'ferry'
+          : arch === 'steelHeavy' || chapter === 4
+            ? 'ship'
+            : offset % 3 === 0
+              ? 'ferry'
+              : 'boat';
+      clearanceZone = {
+        x: 0,
+        y: waterLevel,
+        width: Math.min(span - 3, kind === 'ship' ? 7.6 : 6.2),
+        height: 2.35,
+        kind,
+        label: kind === 'ship' ? 'Frachtschiff' : kind === 'ferry' ? 'Fährpassage' : 'Segelboot',
+      };
+      specialBadge = { label: clearanceZone.label, kind: 'ship' };
+      specialTag = clearanceZone.label;
+    } else if (specialPick === 'ruin') {
+      const leftRoad = solution.members.find(
+        (m) => m.material === 'road' && (() => {
+          const a = solution.nodes.find((n) => n.id === m.a);
+          const b = solution.nodes.find((n) => n.id === m.b);
+          return a && b && (Math.abs(a.x + halfSpan) < 0.1 || Math.abs(b.x + halfSpan) < 0.1);
+        })()
+      );
+      const rightRoad = solution.members.find(
+        (m) => m.material === 'road' && (() => {
+          const a = solution.nodes.find((n) => n.id === m.a);
+          const b = solution.nodes.find((n) => n.id === m.b);
+          return a && b && (Math.abs(a.x - halfSpan) < 0.1 || Math.abs(b.x - halfSpan) < 0.1);
+        })()
+      );
+      const starterMembers = [leftRoad, rightRoad]
+        .filter((m): m is NonNullable<typeof m> => Boolean(m))
+        .map((m) => ({ ...m, locked: true }));
+      const keptIds = new Set<string>(anchors.map((a) => a.id));
+      for (const sm of starterMembers) {
+        keptIds.add(sm.a);
+        keptIds.add(sm.b);
+      }
+      if (starterMembers.length > 0) {
+        starterBlueprint = {
+          nodes: solution.nodes.filter((n) => keptIds.has(n.id)).map((n) => ({ ...n })),
+          members: starterMembers,
+        };
+      }
+      specialBadge = { label: 'Ruine reparieren', kind: 'ruin' };
+      specialTag = 'Ruine';
+    } else if (specialPick === 'slope' && canSlope) {
+      const mag = Math.min(1.5, 0.75 + chapter * 0.1);
+      const slopeDelta = levelNum % 2 === 0 ? -mag : mag;
+      elevation = { leftY: 0, rightY: slopeDelta };
+      const dyAt = (x: number) => ((x + halfSpan) / span) * slopeDelta;
+      for (const a of anchors) {
+        if (a.x > -halfSpan + 0.05) {
+          a.y = Math.round((a.y + dyAt(a.x)) * 100) / 100;
+        }
+      }
+      for (const n of solution.nodes) {
+        if (n.x > -halfSpan + 0.05 && n.x <= halfSpan + 0.05) {
+          n.y = Math.round((n.y + dyAt(n.x)) * 100) / 100;
+        } else if (n.x > halfSpan + 0.05) {
+          n.y = Math.round((n.y + slopeDelta) * 100) / 100;
+        }
+      }
+      const rCliff = cliffs.find((c) => c.kind === 'right');
+      if (rCliff) {
+        rCliff.points[0].y += slopeDelta;
+        rCliff.points[1].y += slopeDelta;
+        rCliff.points[rCliff.points.length - 1].y += slopeDelta;
+      }
+      for (const seg of terrainSegments) {
+        if (seg.x1 >= halfSpan - 0.1 && seg.x2 >= halfSpan - 0.1) {
+          seg.y1 += slopeDelta;
+          seg.y2 += slopeDelta;
+        }
+      }
+      specialBadge = { label: slopeDelta < 0 ? 'Steilhang hoch' : 'Steilhang ab', kind: 'slope' };
+      specialTag = slopeDelta < 0 ? 'Steigung' : 'Gefälle';
+    } else if (specialPick === 'gravity') {
+      if (chapter >= 5) {
+        // Late chapters turn gravity UP for drastic difficulty!
+        gravityScale = Math.round((1.1 + (chapter - 5) * 0.03) * 100) / 100;
+        specialBadge = { label: `Schwerfeld (${gravityScale.toFixed(2).replace('.', ',')}g)`, kind: 'gravity' };
+        specialTag = 'Schwerfeld';
+      } else {
+        gravityScale = 0.82;
+        specialBadge = { label: 'Aufwind (0,8g)', kind: 'gravity' };
+        specialTag = 'Aufwind';
+      }
+    } else if (specialPick === 'ice') {
+      iceSurface = true;
+      specialBadge = { label: 'Eisglätte', kind: 'ice' };
+      specialTag = 'Eisglätte';
+    } else {
+      const starCount = span >= 16 ? 3 : 2;
+      bonusStars = [];
+      for (let si = 0; si < starCount; si++) {
+        const sx = -halfSpan * 0.55 + (si / Math.max(1, starCount - 1)) * halfSpan * 1.1;
+        bonusStars.push({ x: Math.round(sx * 2) / 2, y: -0.75 });
+      }
+      specialBadge = { label: `${starCount} Bonussterne`, kind: 'stars' };
+      specialTag = `${starCount} Sterne`;
+    }
+
+    // Re-check cost after any slope adjustment and enforce tight headroom
+    const finalSolutionCost = calculateBridgeCost(solution);
+    const finalBudget = Math.max(budget, Math.ceil((finalSolutionCost * headroom) / 100) * 100);
+
+    const levelTrees = buildTrees(halfSpan, rng).map((t) =>
+      elevation && t.x >= halfSpan ? { ...t, y: elevation.rightY } : t
+    );
+
+    if (specialPick === 'slope' && elevation) {
+      const rLm = landmarks.find((l) => l.side === 'right');
+      if (rLm && (rLm.offsetX ?? 0) < 2.2) rLm.offsetX = 2.6;
+    }
 
     levels.push({
       id: `level_${levelNum}`,
       index: idx,
       season,
       name: EXTRA_NAMES[idx - 6] ?? `Bauabschnitt ${levelNum}`,
-      subtitle: `${span} m · ${archLabel} · ${vLabel}`,
-      budget,
+      subtitle: `${span} m · ${totalTons} t · ${mountTag || archLabel} · ${specialTag}`,
+      budget: finalBudget,
       availableMaterials,
       waterLevel,
       bounds: {
-        minX: -(halfSpan + 6.5),
-        maxX: halfSpan + 6.5,
-        minY: Math.min(-5.8, minY),
-        maxY: waterLevel + 1.8,
+        minX: -(halfSpan + 6.8),
+        maxX: halfSpan + 6.8,
+        minY: Math.min(-6.0, minY - (elevation && elevation.rightY < 0 ? 1.2 : 0)),
+        maxY: waterLevel + 2.0,
       },
       buildBounds: {
-        minX: -(halfSpan + 2.0),
-        maxX: halfSpan + 2.0,
-        minY: Math.min(-5.2, minY + 0.5),
-        maxY: Math.max(4.0, waterLevel - 0.5),
+        minX: -(halfSpan + 3.4),
+        maxX: halfSpan + 3.4,
+        minY: Math.min(-5.6, minY + 0.3),
+        maxY: Math.max(4.4, waterLevel - 0.3),
       },
       goalX,
       cliffs,
       terrainSegments,
       anchors,
-      trees: buildTrees(halfSpan, rng),
+      trees: levelTrees,
       vehicles,
       solution,
       hint,
+      specialBadge,
+      elevation,
+      wind,
+      gravityScale,
+      iceSurface,
+      starterBlueprint,
+      clearanceZone,
+      landmarks,
+      mountainSeed,
+      skyMood,
+      waterDecor,
+      bonusStars,
     });
   }
 

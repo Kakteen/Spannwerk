@@ -27,6 +27,8 @@ export interface MemberData {
   a: string;
   b: string;
   material: MaterialType;
+  /** Pre-placed locked structural piece belonging to the level */
+  locked?: boolean;
 }
 
 export interface BlueprintData {
@@ -127,6 +129,96 @@ export function getLevelSeason(levelIndex: number): SeasonType {
   return 'winter';
 }
 
+export type LandmarkKind =
+  | 'windmill'
+  | 'lighthouse'
+  | 'cabin'
+  | 'castle'
+  | 'crane'
+  | 'factory'
+  | 'waterfall'
+  | 'dam'
+  | 'rockArch'
+  | 'ruin'
+  | 'watchtower'
+  | 'tent'
+  | 'campfire'
+  | 'balloon'
+  | 'sunkenShip'
+  | 'snowman'
+  | 'pumpkinPatch'
+  | 'flowerArch'
+  | 'radar'
+  | 'silo'
+  | 'observatory'
+  | 'skiLift'
+  | 'iceberg'
+  | 'signalTower'
+  | 'windsock'
+  | 'scarecrow';
+
+export interface LevelLandmark {
+  kind: LandmarkKind;
+  side: 'left' | 'right' | 'center' | 'sky' | 'water';
+  offsetX?: number;
+  offsetY?: number;
+  scale?: number;
+  color?: string;
+}
+
+export interface WindConfig {
+  /** Base horizontal wind acceleration (m/s^2, positive = blowing right) */
+  force: number;
+  /** Sinusoidal gust amplitude (m/s^2) */
+  gustAmp: number;
+  /** Gust period in seconds */
+  gustPeriod: number;
+  label: string;
+}
+
+export interface ClearanceZone {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  kind: 'ship' | 'boat' | 'balloon' | 'ferry';
+  label: string;
+}
+
+export interface BonusStar {
+  x: number;
+  y: number;
+  label?: string;
+}
+
+export interface LevelElevation {
+  leftY: number;
+  rightY: number;
+}
+
+export type WaterDecorType = 'none' | 'rapids' | 'lilypads' | 'icebergs' | 'mist' | 'buoys' | 'waterfall';
+
+export type SkyMood = 'crisp' | 'golden' | 'mist' | 'dawn' | 'twilight' | 'storm' | 'alpine';
+
+export type SpecialBadgeKind =
+  | 'wind'
+  | 'slope'
+  | 'ship'
+  | 'ruin'
+  | 'ice'
+  | 'gravity'
+  | 'waterfall'
+  | 'convoy'
+  | 'speed'
+  | 'landmark'
+  | 'stars'
+  | 'arch';
+
+export interface SpecialBadge {
+  label: string;
+  kind: SpecialBadgeKind;
+}
+
 export interface LevelDef {
   id: string;
   index: number;
@@ -160,6 +252,30 @@ export interface LevelDef {
   solution: BlueprintData;
   /** Optional pre-placed hint text shown quietly on first build */
   hint: string;
+  /** Optional crisp badge summarizing this level's unique twist */
+  specialBadge?: SpecialBadge;
+  /** Optional differing left/right cliff elevations (negative y = higher) */
+  elevation?: LevelElevation;
+  /** Optional live crosswind gusts affecting free bridge nodes */
+  wind?: WindConfig;
+  /** Optional gravity multiplier (1.0 = normal Earth gravity) */
+  gravityScale?: number;
+  /** Optional slick icy road surface modifier */
+  iceSurface?: boolean;
+  /** Optional pre-placed starter bridge fragments shown on level start */
+  starterBlueprint?: BlueprintData;
+  /** Optional animated boat/ship/balloon clearance corridor */
+  clearanceZone?: ClearanceZone;
+  /** Unique visual landmarks giving each level unmistakable identity */
+  landmarks?: LevelLandmark[];
+  /** Seed for unique distant mountain range silhouette */
+  mountainSeed?: number;
+  /** Optional atmospheric sky mood variation within the season */
+  skyMood?: SkyMood;
+  /** Optional water surface decoration */
+  waterDecor?: WaterDecorType;
+  /** Optional collectible golden star checkpoints along the crossing */
+  bonusStars?: BonusStar[];
 }
 
 export interface MaterialSpec {
@@ -245,6 +361,7 @@ export interface SimVehicle {
 export type SimEvent =
   | { type: 'break'; x: number; y: number; material: MaterialType; force: number }
   | { type: 'splash'; x: number; y: number; intensity: number }
+  | { type: 'star'; x: number; y: number }
   | { type: 'goal'; x: number; y: number; vehicleId: string }
   | { type: 'victory' }
   | { type: 'fail'; reason: 'water' | 'flipped' | 'stalled'; x: number; y: number };
@@ -256,6 +373,12 @@ export interface SimState {
   vehicles: SimVehicle[];
   terrainSegments: TerrainSegment[];
   waterLevel: number;
+  goalY: number;
+  wind?: WindConfig;
+  gravityScale: number;
+  iceSurface: boolean;
+  bonusStars: Array<{ x: number; y: number; collected: boolean }>;
+  starsCollected: number;
   time: number;
   status: 'running' | 'victory' | 'failed';
   failReason?: 'water' | 'flipped' | 'stalled';
@@ -307,6 +430,9 @@ export interface HudSnapshot {
   simVehiclesArrived: number;
   simVehiclesTotal: number;
   simTime: number;
+  specialBadge?: SpecialBadge;
+  starsCollected: number;
+  starsTotal: number;
   outcome: null | {
     kind: 'victory' | 'failed';
     cost: number;

@@ -1,3 +1,11 @@
+import {
+  drawBackgroundLandmarks,
+  drawBonusStars,
+  drawClearanceZone,
+  drawForegroundLandmarks,
+  drawWaterDecor,
+  drawWindStreaks,
+} from './landmarks';
 import { MATERIALS } from './materials';
 import { ParticlePool } from './particles';
 import { formatCurrency, formatLength, GRID_STEP, stressToColor } from './rules';
@@ -73,9 +81,35 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   const { width: w, height: h, camera, level, worldTime } = state;
   const season: SeasonType = level.season ?? getLevelSeason(level.index);
 
-  // 1. Seasonal daylight sky gradient & Sun
+  // 1. Seasonal daylight sky gradient & per-level skyMood tint
   const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-  if (season === 'winter') {
+  const mood = level.skyMood ?? 'crisp';
+  if (mood === 'twilight') {
+    skyGrad.addColorStop(0, '#1e293b');
+    skyGrad.addColorStop(0.45, '#475569');
+    skyGrad.addColorStop(0.8, '#c27b5f');
+    skyGrad.addColorStop(1, '#f4d3b3');
+  } else if (mood === 'storm') {
+    skyGrad.addColorStop(0, '#334155');
+    skyGrad.addColorStop(0.48, '#52657a');
+    skyGrad.addColorStop(0.84, '#94a3b8');
+    skyGrad.addColorStop(1, '#cbd5e1');
+  } else if (mood === 'dawn') {
+    skyGrad.addColorStop(0, '#5b7aa1');
+    skyGrad.addColorStop(0.44, '#c08fa5');
+    skyGrad.addColorStop(0.78, '#f6b99d');
+    skyGrad.addColorStop(1, '#fef0d6');
+  } else if (mood === 'golden') {
+    skyGrad.addColorStop(0, '#3c6ea5');
+    skyGrad.addColorStop(0.48, '#7ea8cc');
+    skyGrad.addColorStop(0.82, '#f3d09f');
+    skyGrad.addColorStop(1, '#fef3c7');
+  } else if (mood === 'mist') {
+    skyGrad.addColorStop(0, '#7c93a6');
+    skyGrad.addColorStop(0.5, '#b6c8d4');
+    skyGrad.addColorStop(0.85, '#dce7ed');
+    skyGrad.addColorStop(1, '#eef5f7');
+  } else if (season === 'winter') {
     skyGrad.addColorStop(0, '#54687d');
     skyGrad.addColorStop(0.48, '#8ba2b8');
     skyGrad.addColorStop(0.82, '#c9d8e8');
@@ -100,15 +134,23 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle seasonal sun disc in upper negative space
-  const sunX = w * (season === 'autumn' ? 0.84 : 0.82);
-  const sunY = h * (season === 'autumn' ? 0.22 : season === 'winter' ? 0.18 : 0.15);
+  // Subtle seasonal sun disc in upper negative space (seed-varied horizontal angle)
+  const seedMod = ((level.mountainSeed ?? level.index * 37) % 5);
+  const sunX = w * (0.18 + (seedMod === 2 ? 0.64 : seedMod * 0.16));
+  const sunY = h * (mood === 'dawn' || mood === 'twilight' ? 0.34 : season === 'autumn' ? 0.22 : season === 'winter' ? 0.18 : 0.15);
   const sunHalo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, season === 'summer' ? 180 : 140);
-  if (season === 'winter') {
+  if (mood === 'storm') {
+    sunHalo.addColorStop(0, 'rgba(226, 232, 240, 0.45)');
+    sunHalo.addColorStop(1, 'rgba(226, 232, 240, 0)');
+  } else if (mood === 'dawn' || mood === 'twilight') {
+    sunHalo.addColorStop(0, 'rgba(255, 228, 181, 0.96)');
+    sunHalo.addColorStop(0.35, 'rgba(249, 115, 22, 0.38)');
+    sunHalo.addColorStop(1, 'rgba(249, 115, 22, 0)');
+  } else if (season === 'winter') {
     sunHalo.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
     sunHalo.addColorStop(0.3, 'rgba(235, 245, 255, 0.42)');
     sunHalo.addColorStop(1, 'rgba(235, 245, 255, 0)');
-  } else if (season === 'autumn') {
+  } else if (season === 'autumn' || mood === 'golden') {
     sunHalo.addColorStop(0, 'rgba(255, 230, 180, 0.96)');
     sunHalo.addColorStop(0.35, 'rgba(251, 191, 36, 0.4)');
     sunHalo.addColorStop(1, 'rgba(245, 158, 11, 0)');
@@ -127,8 +169,8 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   // 2. Drifting stylized clouds (screen-space parallax)
   drawClouds(ctx, w, h, worldTime, season);
 
-  // 3. Layered Alpine mountains (parallax silhouette)
-  drawMountainLayers(ctx, w, h, camera, season);
+  // 3. Layered Alpine mountains (unique silhouette per level)
+  drawMountainLayers(ctx, w, h, camera, season, level.mountainSeed ?? level.index * 31 + 7);
 
   // Enter world-space transform
   ctx.save();
@@ -136,15 +178,24 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   ctx.scale(camera.zoom, camera.zoom);
   ctx.translate(-camera.cx, -camera.cy);
 
+  // 3.5. Background landmarks (waterfalls, hot air balloons, natural rock arches, dams)
+  drawBackgroundLandmarks(ctx, level, worldTime, season);
+
   // 4. Water surface stretching continuously across the canyon behind cliffs
   drawWaterBack(ctx, level, worldTime, camera, w, h, season);
+  drawWaterDecor(ctx, level, worldTime);
 
-  // 5. Drafting blueprint grid in build mode (soft radial feel, no harsh cloud box)
+  // 4.5. Optional clearance corridor & animated vessel (ship/sailboat/ferry/balloon)
+  if (level.clearanceZone && !state.isTitle) {
+    drawClearanceZone(ctx, level.clearanceZone, worldTime, camera.zoom);
+  }
+
+  // 5. Drafting blueprint grid in build mode
   if (state.showGrid && state.mode === 'build' && !state.isTitle) {
     drawDraftingGrid(ctx, level, camera);
   }
 
-  // 6. Faceted low-poly cliff abutments, piers, towers & road approaches (in front of water!)
+  // 6. Faceted low-poly cliff abutments, piers, towers & road approaches
   drawCliffsAndRoads(ctx, level, season);
 
   // 7. Stylized seasonal trees on cliffs
@@ -152,8 +203,16 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     drawTree(ctx, tree, worldTime, season);
   }
 
+  // 8. Foreground signature landmarks (windmill, castle, cabin, factory, crane, lighthouse, snowman...)
+  drawForegroundLandmarks(ctx, level, worldTime, season);
+
   // 9. Start chevron & waving Goal flag banner
   drawStartAndGoalMarkers(ctx, level, worldTime);
+
+  // 9.5. Optional glowing bonus star checkpoints
+  if (!state.isTitle) {
+    drawBonusStars(ctx, level, state.sim, worldTime);
+  }
 
   // 10. Ghost reference solution (Tipp toggle)
   if (state.showGhost && state.mode === 'build' && !state.isTitle) {
@@ -169,7 +228,8 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     drawBlueprintNodes(ctx, state.blueprint, state.hoveredNodeId, camera.zoom);
   }
 
-  // 12. Vehicles
+  // 12. Vehicles (respecting left cliff elevation!)
+  const leftY = level.elevation?.leftY ?? 0;
   if (state.mode === 'simulating' && state.sim) {
     for (const v of state.sim.vehicles) {
       drawVehicle(ctx, v, camera.zoom);
@@ -177,7 +237,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   } else if (!state.isTitle) {
     // Show vehicles parked waiting at start line during build mode
     for (const spec of level.vehicles) {
-      const wheelY = -spec.wheelRadius;
+      const wheelY = leftY - spec.wheelRadius;
       const staticV: SimVehicle = {
         spec,
         rear: {
@@ -244,8 +304,11 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
 
   ctx.restore();
 
-  // 16. Screen-space ambient seasonal weather overlay (snowflakes, falling leaves, petals, sunbeams)
+  // 16. Screen-space ambient seasonal weather overlay & crosswind streaks
   drawWeatherOverlay(ctx, w, h, season, worldTime);
+  if (level.wind && !state.isTitle) {
+    drawWindStreaks(ctx, w, h, level.wind, worldTime);
+  }
 }
 
 function drawClouds(
@@ -289,12 +352,14 @@ function drawMountainLayers(
   w: number,
   h: number,
   cam: Camera,
-  season: SeasonType
+  season: SeasonType,
+  seed: number = 1
 ) {
   const pxOffset = -cam.cx * 3;
   const horizonY = h * 0.62 - cam.cy * 4;
+  const hRand = (i: number) => Math.sin(seed * 12.9898 + i * 78.233) * 0.5 + 0.5;
 
-  // Far range
+  // Far range (unique peak profile per level!)
   ctx.fillStyle =
     season === 'winter'
       ? '#74879b'
@@ -305,15 +370,15 @@ function drawMountainLayers(
           : '#8eaec9';
   ctx.beginPath();
   ctx.moveTo(-40, h);
-  const farPeaks = [
-    [0.0, -90],
-    [0.14, -170],
-    [0.29, -110],
-    [0.45, -210],
-    [0.62, -135],
-    [0.78, -195],
-    [0.92, -125],
-    [1.08, -165],
+  const farPeaks: Array<[number, number]> = [
+    [0.0, -(75 + hRand(0) * 60)],
+    [0.14 + (hRand(1) - 0.5) * 0.05, -(130 + hRand(2) * 95)],
+    [0.29 + (hRand(3) - 0.5) * 0.05, -(85 + hRand(4) * 55)],
+    [0.45 + (hRand(5) - 0.5) * 0.06, -(160 + hRand(6) * 90)],
+    [0.62 + (hRand(7) - 0.5) * 0.05, -(95 + hRand(8) * 70)],
+    [0.78 + (hRand(9) - 0.5) * 0.05, -(140 + hRand(10) * 95)],
+    [0.92 + (hRand(11) - 0.5) * 0.04, -(90 + hRand(12) * 60)],
+    [1.08, -(120 + hRand(13) * 60)],
   ];
   for (const [fx, dy] of farPeaks) {
     ctx.lineTo(fx * w + pxOffset * 0.25, horizonY + dy);
@@ -322,35 +387,13 @@ function drawMountainLayers(
   ctx.closePath();
   ctx.fill();
 
-  // Subtle sunlit snow caps on highest distant peaks (enlarged across all peaks in winter)
+  // Snow caps on tall peaks
   ctx.fillStyle =
     season === 'winter' ? 'rgba(248, 250, 252, 0.95)' : 'rgba(255, 255, 255, 0.52)';
-  const snowPeaks =
-    season === 'winter'
-      ? [
-          [0.0, -90, 28],
-          [0.14, -170, 56],
-          [0.29, -110, 34],
-          [0.45, -210, 68],
-          [0.62, -135, 40],
-          [0.78, -195, 62],
-          [0.92, -125, 36],
-          [1.08, -165, 48],
-        ]
-      : season === 'autumn'
-        ? [[0.45, -210, 30]]
-        : season === 'summer'
-          ? [
-              [0.14, -170, 20],
-              [0.45, -210, 28],
-            ]
-          : [
-              [0.14, -170, 32],
-              [0.45, -210, 44],
-              [0.78, -195, 38],
-            ];
-
-  for (const [fx, dy, size] of snowPeaks) {
+  for (let i = 1; i < farPeaks.length - 1; i++) {
+    const [fx, dy] = farPeaks[i];
+    if (season !== 'winter' && dy > -145) continue;
+    const size = season === 'winter' ? Math.max(28, -dy * 0.34) : Math.max(20, -dy * 0.22);
     const px = fx * w + pxOffset * 0.25;
     const py = horizonY + dy;
     ctx.beginPath();
@@ -374,15 +417,15 @@ function drawMountainLayers(
           : '#5a8071';
   ctx.beginPath();
   ctx.moveTo(-40, h);
-  const midPeaks = [
-    [-0.04, -55],
-    [0.12, -120],
-    [0.26, -70],
-    [0.4, -115],
-    [0.54, -45],
-    [0.7, -125],
-    [0.86, -80],
-    [1.05, -135],
+  const midPeaks: Array<[number, number]> = [
+    [-0.04, -(45 + hRand(20) * 40)],
+    [0.12 + (hRand(21) - 0.5) * 0.05, -(85 + hRand(22) * 65)],
+    [0.26 + (hRand(23) - 0.5) * 0.05, -(50 + hRand(24) * 45)],
+    [0.4 + (hRand(25) - 0.5) * 0.06, -(90 + hRand(26) * 55)],
+    [0.54 + (hRand(27) - 0.5) * 0.05, -(35 + hRand(28) * 45)],
+    [0.7 + (hRand(29) - 0.5) * 0.05, -(85 + hRand(30) * 65)],
+    [0.86 + (hRand(31) - 0.5) * 0.04, -(55 + hRand(32) * 50)],
+    [1.05, -(95 + hRand(33) * 55)],
   ];
   for (const [fx, dy] of midPeaks) {
     ctx.lineTo(fx * w + pxOffset * 0.55, horizonY + dy + 28);
@@ -391,7 +434,6 @@ function drawMountainLayers(
   ctx.closePath();
   ctx.fill();
 
-  // In winter: snow caps on mid-range crests too
   if (season === 'winter') {
     ctx.fillStyle = 'rgba(235, 245, 255, 0.72)';
     for (const [fx, dy] of midPeaks) {
@@ -590,92 +632,86 @@ function drawCliffsAndRoads(ctx: CanvasRenderingContext2D, level: LevelDef, seas
       ctx.lineWidth = 0.045;
       ctx.stroke();
 
-      // Seasonal ledge top cap (pure white snow in winter, golden grass in autumn, emerald with flowers in spring)
+      // Seasonal ledge top cap anchored strictly to cliff topY (supports sloped elevation!)
       const topLeft = pts[0].x;
       const topRight = pts[1].x;
+      const topY = cliff.kind === 'left' ? (level.elevation?.leftY ?? pts[0].y) : (level.elevation?.rightY ?? pts[0].y);
 
       if (season === 'winter') {
-        // Thick snowy winter blanket on cliff top
         ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(topLeft, 0.08, topRight - topLeft, 0.42);
+        ctx.fillRect(topLeft, topY + 0.08, topRight - topLeft, 0.42);
         ctx.fillStyle = '#cbd5e1';
-        ctx.fillRect(topLeft, 0.44, topRight - topLeft, 0.16);
+        ctx.fillRect(topLeft, topY + 0.44, topRight - topLeft, 0.16);
         ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-        ctx.fillRect(topLeft, 0.6, topRight - topLeft, 0.12);
-        // Soft drooping snow cornices over the lip
+        ctx.fillRect(topLeft, topY + 0.6, topRight - topLeft, 0.12);
         ctx.fillStyle = '#ffffff';
         for (let sx = topLeft + 0.3; sx < topRight - 0.2; sx += 0.8) {
           ctx.beginPath();
-          ctx.arc(sx, 0.48, 0.12, 0, Math.PI);
+          ctx.arc(sx, topY + 0.48, 0.12, 0, Math.PI);
           ctx.fill();
         }
       } else if (season === 'autumn') {
-        // Golden autumn turf
         ctx.fillStyle = '#b8860b';
-        ctx.fillRect(topLeft, 0.1, topRight - topLeft, 0.44);
+        ctx.fillRect(topLeft, topY + 0.1, topRight - topLeft, 0.44);
         ctx.fillStyle = '#7a5a07';
-        ctx.fillRect(topLeft, 0.46, topRight - topLeft, 0.16);
+        ctx.fillRect(topLeft, topY + 0.46, topRight - topLeft, 0.16);
         ctx.fillStyle = 'rgba(34, 26, 20, 0.22)';
-        ctx.fillRect(topLeft, 0.62, topRight - topLeft, 0.12);
-        // Fallen leaf specks
+        ctx.fillRect(topLeft, topY + 0.62, topRight - topLeft, 0.12);
         const leafColors = ['#ea580c', '#d97706', '#dc2626'];
         for (let lx = topLeft + 0.4; lx < topRight - 0.4; lx += 0.9) {
           ctx.fillStyle = leafColors[Math.floor(Math.abs(lx * 7)) % 3];
-          ctx.fillRect(lx, 0.16 + (Math.abs(lx * 3) % 0.2), 0.07, 0.04);
+          ctx.fillRect(lx, topY + 0.16 + (Math.abs(lx * 3) % 0.2), 0.07, 0.04);
         }
       } else if (season === 'spring') {
-        // Vibrant emerald grass
         ctx.fillStyle = '#4ade80';
-        ctx.fillRect(topLeft, 0.1, topRight - topLeft, 0.44);
+        ctx.fillRect(topLeft, topY + 0.1, topRight - topLeft, 0.44);
         ctx.fillStyle = '#16a34a';
-        ctx.fillRect(topLeft, 0.46, topRight - topLeft, 0.16);
+        ctx.fillRect(topLeft, topY + 0.46, topRight - topLeft, 0.16);
         ctx.fillStyle = 'rgba(34, 26, 20, 0.22)';
-        ctx.fillRect(topLeft, 0.62, topRight - topLeft, 0.12);
-        // Colorful spring wildflower dots
+        ctx.fillRect(topLeft, topY + 0.62, topRight - topLeft, 0.12);
         const flowerColors = ['#facc15', '#e879f9', '#ffffff', '#38bdf8'];
         for (let fx = topLeft + 0.35; fx < topRight - 0.3; fx += 0.7) {
           ctx.fillStyle = flowerColors[Math.floor(Math.abs(fx * 11)) % flowerColors.length];
           ctx.beginPath();
-          ctx.arc(fx, 0.18 + (Math.abs(fx * 5) % 0.18), 0.045, 0, Math.PI * 2);
+          ctx.arc(fx, topY + 0.18 + (Math.abs(fx * 5) % 0.18), 0.045, 0, Math.PI * 2);
           ctx.fill();
         }
       } else {
-        // Summer lush lawn
         ctx.fillStyle = '#5f9a56';
-        ctx.fillRect(topLeft, 0.1, topRight - topLeft, 0.44);
+        ctx.fillRect(topLeft, topY + 0.1, topRight - topLeft, 0.44);
         ctx.fillStyle = '#477a40';
-        ctx.fillRect(topLeft, 0.46, topRight - topLeft, 0.16);
+        ctx.fillRect(topLeft, topY + 0.46, topRight - topLeft, 0.16);
         ctx.fillStyle = 'rgba(34, 26, 20, 0.22)';
-        ctx.fillRect(topLeft, 0.62, topRight - topLeft, 0.12);
+        ctx.fillRect(topLeft, topY + 0.62, topRight - topLeft, 0.12);
       }
 
-      // Asphalt approach roadway on cliff top (flush at y = 0)
-      ctx.fillStyle = season === 'winter' ? '#334155' : '#3b4550';
-      ctx.fillRect(topLeft, 0, topRight - topLeft, 0.24);
-      ctx.fillStyle = '#252d36';
-      ctx.fillRect(topLeft, 0.2, topRight - topLeft, 0.05);
+      // Asphalt approach roadway on cliff top (flush at topY, icy frost sheen when iceSurface is enabled)
+      ctx.fillStyle = level.iceSurface ? '#6488a6' : season === 'winter' ? '#334155' : '#3b4550';
+      ctx.fillRect(topLeft, topY, topRight - topLeft, 0.24);
+      ctx.fillStyle = level.iceSurface ? '#bae6fd' : '#252d36';
+      ctx.fillRect(topLeft, topY + (level.iceSurface ? 0 : 0.2), topRight - topLeft, level.iceSurface ? 0.06 : 0.05);
       // Dashed white center stripe
       ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
       ctx.lineWidth = 0.042;
       ctx.setLineDash([0.55, 0.45]);
       ctx.beginPath();
-      ctx.moveTo(topLeft, 0.1);
-      ctx.lineTo(topRight, 0.1);
+      ctx.moveTo(topLeft, topY + 0.1);
+      ctx.lineTo(topRight, topY + 0.1);
       ctx.stroke();
       ctx.setLineDash([]);
 
       // Concrete abutment block at gap edge
       const blockX = cliff.kind === 'left' ? edgeX - 0.58 : edgeX - 0.02;
       ctx.fillStyle = '#cfd5da';
-      ctx.fillRect(blockX, 0, 0.6, 0.68);
+      ctx.fillRect(blockX, topY, 0.6, 0.68);
       ctx.fillStyle = '#9aa4ad';
-      ctx.fillRect(blockX, 0.46, 0.6, 0.22);
+      ctx.fillRect(blockX, topY + 0.46, 0.6, 0.22);
       ctx.strokeStyle = '#626d78';
       ctx.lineWidth = 0.035;
-      ctx.strokeRect(blockX, 0, 0.6, 0.68);
-      if (season === 'winter') {
+      ctx.strokeRect(blockX, topY, 0.6, 0.68);
+      if (season === 'winter' || level.iceSurface) {
         ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(blockX - 0.02, -0.04, 0.64, 0.08);
+        ctx.fillRect(blockX - 0.02, topY - 0.04, 0.64, 0.08);
       }
     }
 
@@ -764,10 +800,11 @@ function drawTree(
 }
 
 function drawStartAndGoalMarkers(ctx: CanvasRenderingContext2D, level: LevelDef, time: number) {
-  // Goal checkered banner flag on right cliff
+  // Goal checkered banner flag on right cliff (respects sloped elevation!)
   const gx = level.goalX;
+  const gy = level.elevation?.rightY ?? 0;
   ctx.save();
-  ctx.translate(gx, 0);
+  ctx.translate(gx, gy);
 
   // Pole
   ctx.strokeStyle = '#313d4a';
@@ -781,8 +818,9 @@ function drawStartAndGoalMarkers(ctx: CanvasRenderingContext2D, level: LevelDef,
   ctx.fillStyle = '#475569';
   ctx.fillRect(-0.16, -0.1, 0.32, 0.12);
 
-  // Waving flag
-  const wave = Math.sin(time * 4.5) * 0.06;
+  // Waving flag (responds stronger to wind!)
+  const windAmp = level.wind ? 0.12 + Math.abs(level.wind.force) * 0.025 : 0.06;
+  const wave = Math.sin(time * (level.wind ? 7.5 : 4.5)) * windAmp;
   ctx.fillStyle = '#e0533c';
   ctx.beginPath();
   ctx.moveTo(0, -1.88);
@@ -806,7 +844,7 @@ function drawStartAndGoalMarkers(ctx: CanvasRenderingContext2D, level: LevelDef,
   // Subtle green ground marker bar under goal X
   ctx.save();
   ctx.fillStyle = '#22a666';
-  ctx.fillRect(gx - 0.18, -0.05, 0.36, 0.09);
+  ctx.fillRect(gx - 0.18, gy - 0.05, 0.36, 0.09);
   ctx.restore();
 }
 
@@ -1081,6 +1119,7 @@ function drawSingleMember(
     stress?: number;
     showStress?: boolean;
     hovered?: boolean;
+    locked?: boolean;
     slackRatio?: number;
     zoom: number;
   }
@@ -1092,7 +1131,7 @@ function drawSingleMember(
   if (len < 0.02) return;
 
   const baseColor = opts.showStress && opts.stress !== undefined ? stressToColor(opts.stress) : spec.color;
-  const drawColor = opts.hovered ? '#dc2626' : baseColor;
+  const drawColor = opts.locked ? '#475569' : opts.hovered ? '#dc2626' : baseColor;
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -1206,7 +1245,8 @@ function drawBlueprintMembers(
       const b = nodeMap.get(m.b);
       if (!a || !b) continue;
       drawSingleMember(ctx, a.x, a.y, b.x, b.y, m.material, {
-        hovered: m.id === hoveredMemberId,
+        hovered: !m.locked && m.id === hoveredMemberId,
+        locked: m.locked,
         zoom,
       });
     }

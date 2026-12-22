@@ -1,6 +1,7 @@
 import { BlueprintData, LevelProgress, SavedData } from './types';
 
-const STORAGE_KEY = 'spannwerk_save_v1';
+const STORAGE_KEY = 'spannwerk_save_v2';
+const LEGACY_STORAGE_KEYS = ['spannwerk_save_v1'];
 
 const EMPTY_SAVE: SavedData = {
   progress: {},
@@ -10,6 +11,13 @@ const EMPTY_SAVE: SavedData = {
 
 export function loadSavedData(): SavedData {
   try {
+    // One-time reset for players coming from older level layouts
+    for (const oldKey of LEGACY_STORAGE_KEYS) {
+      if (localStorage.getItem(oldKey) !== null) {
+        localStorage.removeItem(oldKey);
+      }
+    }
+
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { progress: {}, blueprints: {}, muted: false };
     const parsed = JSON.parse(raw) as Partial<SavedData>;

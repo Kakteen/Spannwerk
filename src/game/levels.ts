@@ -9,16 +9,18 @@ export type { SeasonType };
  */
 function buildBlueprint(
   anchors: NodeData[],
-  specs: Array<{ ax: number; ay: number; bx: number; by: number; material: MaterialType }>
+  specs: Array<{ ax: number; ay: number; bx: number; by: number; material: MaterialType; locked?: boolean }>
 ): BlueprintData {
   const nodes: NodeData[] = anchors.map((a) => ({ ...a }));
   const members: BlueprintData['members'] = [];
 
   const getOrCreate = (x: number, y: number): string => {
-    const existing = nodes.find((n) => Math.hypot(n.x - x, n.y - y) < 0.05);
+    const rx = Math.round(x * 100) / 100;
+    const ry = Math.round(y * 100) / 100;
+    const existing = nodes.find((n) => Math.hypot(n.x - rx, n.y - ry) < 0.05);
     if (existing) return existing.id;
     const id = `n_${nodes.length + 1}`;
-    nodes.push({ id, x, y, fixed: false });
+    nodes.push({ id, x: rx, y: ry, fixed: false });
     return id;
   };
 
@@ -27,7 +29,7 @@ function buildBlueprint(
     const b = getOrCreate(s.bx, s.by);
     const dup = members.some((m) => (m.a === a && m.b === b) || (m.a === b && m.b === a));
     if (!dup && a !== b) {
-      members.push({ id: `m_${idx + 1}`, a, b, material: s.material });
+      members.push({ id: `m_${idx + 1}`, a, b, material: s.material, ...(s.locked ? { locked: true } : {}) });
     }
   });
 
@@ -35,59 +37,71 @@ function buildBlueprint(
 }
 
 /**
- * Generates a classic Warren / Pratt truss deck spanning [startX..endX] at y=0.
+ * Generates a classic Warren / Pratt truss deck spanning [startX..endX]
+ * optionally sloped smoothly from yStart to yEnd!
  */
 function createDeckTruss(params: {
   startX: number;
   endX: number;
+  yStart?: number;
+  yEnd?: number;
   panels: number;
-  height: number; // positive = truss ABOVE road (negative y), negative = truss BELOW road
+  height: number; // positive = truss ABOVE road (negative y)
   chordMaterial: MaterialType;
   webMaterial: MaterialType;
   roadMaterial?: MaterialType;
-  /** Optional extra rock anchor at ends below/above deck */
-  sideBraces?: Array<{ x: number; y: number; tx: number; ty: number; material: MaterialType }>;
-}): Array<{ ax: number; ay: number; bx: number; by: number; material: MaterialType }> {
-  const { startX, endX, panels, height, chordMaterial, webMaterial, roadMaterial = 'road' } = params;
+  sideBraces?: Array<{ x: number; y: number; tx: number; ty: number; material: MaterialType; locked?: boolean }>;
+}): Array<{ ax: number; ay: number; bx: number; by: number; material: MaterialType; locked?: boolean }> {
+  const {
+    startX,
+    endX,
+    yStart = 0,
+    yEnd = 0,
+    panels,
+    height,
+    chordMaterial,
+    webMaterial,
+    roadMaterial = 'road',
+  } = params;
   const dx = (endX - startX) / panels;
-  const specs: Array<{ ax: number; ay: number; bx: number; by: number; material: MaterialType }> = [];
+  const yAt = (i: number) => yStart + ((yEnd - yStart) * i) / panels;
+  const specs: Array<{ ax: number; ay: number; bx: number; by: number; material: MaterialType; locked?: boolean }> = [];
 
-  // Road deck along y = 0
+  // Road deck along slope
   for (let i = 0; i < panels; i++) {
     specs.push({
       ax: startX + i * dx,
-      ay: 0,
+      ay: yAt(i),
       bx: startX + (i + 1) * dx,
-      by: 0,
+      by: yAt(i + 1),
       material: roadMaterial,
     });
   }
 
-  // Top (or bottom) chord
-  const cy = -height;
+  // Top chord
   for (let i = 1; i < panels - 1; i++) {
     specs.push({
       ax: startX + i * dx,
-      ay: cy,
+      ay: yAt(i) - height,
       bx: startX + (i + 1) * dx,
-      by: cy,
+      by: yAt(i + 1) - height,
       material: chordMaterial,
     });
   }
 
-  // End inclined chords connecting abutments (startX,0) and (endX,0) to first/last top node
+  // End inclined chords
   specs.push({
     ax: startX,
-    ay: 0,
+    ay: yAt(0),
     bx: startX + dx,
-    by: cy,
+    by: yAt(1) - height,
     material: chordMaterial,
   });
   specs.push({
     ax: endX,
-    ay: 0,
+    ay: yAt(panels),
     bx: endX - dx,
-    by: cy,
+    by: yAt(panels - 1) - height,
     material: chordMaterial,
   });
 
@@ -95,9 +109,9 @@ function createDeckTruss(params: {
   for (let i = 1; i < panels; i++) {
     specs.push({
       ax: startX + i * dx,
-      ay: 0,
+      ay: yAt(i),
       bx: startX + i * dx,
-      by: cy,
+      by: yAt(i) - height,
       material: webMaterial,
     });
   }
@@ -107,17 +121,17 @@ function createDeckTruss(params: {
     if (isLeftHalf) {
       specs.push({
         ax: startX + i * dx,
-        ay: cy,
+        ay: yAt(i) - height,
         bx: startX + (i + 1) * dx,
-        by: 0,
+        by: yAt(i + 1),
         material: webMaterial,
       });
     } else {
       specs.push({
         ax: startX + i * dx,
-        ay: 0,
+        ay: yAt(i),
         bx: startX + (i + 1) * dx,
-        by: cy,
+        by: yAt(i + 1) - height,
         material: webMaterial,
       });
     }
@@ -125,7 +139,7 @@ function createDeckTruss(params: {
 
   if (params.sideBraces) {
     for (const b of params.sideBraces) {
-      specs.push({ ax: b.x, ay: b.y, bx: b.tx, by: b.ty, material: b.material });
+      specs.push({ ax: b.x, ay: b.y, bx: b.tx, by: b.ty, material: b.material, locked: b.locked });
     }
   }
 
@@ -133,7 +147,7 @@ function createDeckTruss(params: {
 }
 
 // =========================================================================
-// LEVEL 1: Der erste Übergang (8m gap, Pkw, Wood + Road)
+// LEVEL 1: Der erste Übergang (8m, Windmühle + Blumenbogen + Bonusstern)
 // =========================================================================
 const l1Anchors: NodeData[] = [
   { id: 'a_left', x: -4, y: 0, fixed: true, anchorKind: 'road' },
@@ -150,34 +164,41 @@ const l1Solution = buildBlueprint(
     webMaterial: 'wood',
   })
 );
+const l1Starter = buildBlueprint(l1Anchors, [
+  { ax: -4, ay: 0, bx: -2, by: 0, material: 'road' },
+  { ax: -4, ay: 0, bx: -2, by: -1.8, material: 'wood' },
+  { ax: -2, ay: 0, bx: -2, by: -1.8, material: 'wood' },
+]);
 
 // =========================================================================
-// LEVEL 2: Kiesbank (10m gap with rock abutments, Kombi + Transporter)
+// LEVEL 2: Kiesbank (10m Steigung bergauf! + Segelboot-Passage + Blockhütte)
 // =========================================================================
 const l2Anchors: NodeData[] = [
   { id: 'a_left', x: -5, y: 0, fixed: true, anchorKind: 'road' },
   { id: 'a_left_low', x: -5, y: 2.2, fixed: true, anchorKind: 'rock' },
-  { id: 'a_right', x: 5, y: 0, fixed: true, anchorKind: 'road' },
-  { id: 'a_right_low', x: 5, y: 2.2, fixed: true, anchorKind: 'rock' },
+  { id: 'a_right', x: 5, y: -1.0, fixed: true, anchorKind: 'road' },
+  { id: 'a_right_low', x: 5, y: 1.2, fixed: true, anchorKind: 'rock' },
 ];
 const l2Solution = buildBlueprint(
   l2Anchors,
   createDeckTruss({
     startX: -5,
     endX: 5,
+    yStart: 0,
+    yEnd: -1.0,
     panels: 5,
     height: 2.0,
     chordMaterial: 'wood',
     webMaterial: 'wood',
     sideBraces: [
-      { x: -5, y: 2.2, tx: -3, ty: 0, material: 'wood' },
-      { x: 5, y: 2.2, tx: 3, ty: 0, material: 'wood' },
+      { x: -5, y: 2.2, tx: -3, ty: -0.2, material: 'wood' },
+      { x: 5, y: 1.2, tx: 3, ty: -0.8, material: 'wood' },
     ],
   })
 );
 
 // =========================================================================
-// LEVEL 3: Felsspalte (12m gap with center rock pier support, SUV + Pickup)
+// LEVEL 3: Felsspalte (12m Wasserfall + Wachturm-Ruine + Mittelpfeiler-Stützen)
 // =========================================================================
 const l3Anchors: NodeData[] = [
   { id: 'a_left', x: -6, y: 0, fixed: true, anchorKind: 'road' },
@@ -186,6 +207,14 @@ const l3Anchors: NodeData[] = [
   { id: 'a_right', x: 6, y: 0, fixed: true, anchorKind: 'road' },
   { id: 'a_right_low', x: 6, y: 2.2, fixed: true, anchorKind: 'rock' },
 ];
+const l3StarterSpecs = [
+  { ax: 0, ay: 2.2, bx: -2, by: 0, material: 'steel' as MaterialType, locked: true },
+  { ax: 0, ay: 2.2, bx: 0, by: 0, material: 'steel' as MaterialType, locked: true },
+  { ax: 0, ay: 2.2, bx: 2, by: 0, material: 'steel' as MaterialType, locked: true },
+  { ax: -2, ay: 0, bx: 0, by: 0, material: 'road' as MaterialType, locked: true },
+  { ax: 0, ay: 0, bx: 2, by: 0, material: 'road' as MaterialType, locked: true },
+];
+const l3Starter = buildBlueprint(l3Anchors, l3StarterSpecs);
 const l3Solution = buildBlueprint(l3Anchors, [
   ...createDeckTruss({
     startX: -6,
@@ -195,15 +224,13 @@ const l3Solution = buildBlueprint(l3Anchors, [
     chordMaterial: 'wood',
     webMaterial: 'wood',
   }),
-  { ax: 0, ay: 2.2, bx: -2, by: 0, material: 'wood' },
-  { ax: 0, ay: 2.2, bx: 0, by: 0, material: 'wood' },
-  { ax: 0, ay: 2.2, bx: 2, by: 0, material: 'wood' },
+  ...l3StarterSpecs,
   { ax: -6, ay: 2.2, bx: -4, by: 0, material: 'wood' },
   { ax: 6, ay: 2.2, bx: 4, by: 0, material: 'wood' },
 ]);
 
 // =========================================================================
-// LEVEL 4: Seilgewölbe (14m gap with elevated cable towers)
+// LEVEL 4: Seilgewölbe (14m Seitenwind + Leuchtturm + vormontierte Kabelstütze)
 // =========================================================================
 const l4Anchors: NodeData[] = [
   { id: 'a_left', x: -7, y: 0, fixed: true, anchorKind: 'road' },
@@ -245,34 +272,46 @@ const l4Solution = buildBlueprint(l4Anchors, [
   { ax: -7, ay: -4.5, bx: -3, by: -1.5, material: 'cable' },
   { ax: 7, ay: -4.5, bx: 3, by: -1.5, material: 'cable' },
 ]);
+const l4Starter = buildBlueprint(l4Anchors, [
+  { ax: -7, ay: 0, bx: -5, by: 0, material: 'road', locked: true },
+  { ax: -7, ay: -4.5, bx: -5, by: 0, material: 'cable', locked: true },
+]);
 
 // =========================================================================
-// LEVEL 5: Schwerlast-Prüfung (14m gap, Heavy Box Truck, Steel truss)
+// LEVEL 5: Schwerlast-Prüfung (14m Fabrik + Kran + Frachtschiff + Gefälle)
 // =========================================================================
 const l5Anchors: NodeData[] = [
   { id: 'a_left', x: -7, y: 0, fixed: true, anchorKind: 'road' },
   { id: 'a_left_low', x: -7, y: 2.2, fixed: true, anchorKind: 'rock' },
-  { id: 'a_right', x: 7, y: 0, fixed: true, anchorKind: 'road' },
-  { id: 'a_right_low', x: 7, y: 2.2, fixed: true, anchorKind: 'rock' },
+  { id: 'a_right', x: 7, y: 0.5, fixed: true, anchorKind: 'road' },
+  { id: 'a_right_low', x: 7, y: 2.7, fixed: true, anchorKind: 'rock' },
 ];
 const l5Solution = buildBlueprint(
   l5Anchors,
   createDeckTruss({
     startX: -7,
     endX: 7,
+    yStart: 0,
+    yEnd: 0.5,
     panels: 7,
     height: 2.6,
     chordMaterial: 'steel',
     webMaterial: 'steel',
     sideBraces: [
-      { x: -7, y: 2.2, tx: -5, ty: 0, material: 'steel' },
-      { x: 7, y: 2.2, tx: 5, ty: 0, material: 'steel' },
+      { x: -7, y: 2.2, tx: -5, ty: 0.07, material: 'steel' },
+      { x: 7, y: 2.7, tx: 5, ty: 0.43, material: 'steel' },
     ],
   })
 );
+const l5Starter = buildBlueprint(l5Anchors, [
+  { ax: -7, ay: 0, bx: -5, by: 0.07, material: 'road', locked: true },
+  { ax: -7, ay: 2.2, bx: -5, by: 0.07, material: 'steel', locked: true },
+  { ax: 7, ay: 0.5, bx: 5, by: 0.43, material: 'road', locked: true },
+  { ax: 7, ay: 2.7, bx: 5, by: 0.43, material: 'steel', locked: true },
+]);
 
 // =========================================================================
-// LEVEL 6: Inselpfeiler-Pass (16m span with island rock pier + center tower convoy)
+// LEVEL 6: Inselpfeiler-Pass (16m Burg + Schiffswrack + Sturm + Konvoi)
 // =========================================================================
 const l6Anchors: NodeData[] = [
   { id: 'a_left', x: -8, y: 0, fixed: true, anchorKind: 'road' },
@@ -283,6 +322,13 @@ const l6Anchors: NodeData[] = [
   { id: 'a_right_low', x: 8, y: 2.5, fixed: true, anchorKind: 'rock' },
   { id: 'a_tower_m', x: 0, y: -4.5, fixed: true, anchorKind: 'tower' },
 ];
+const l6StarterSpecs = [
+  { ax: -1, ay: 2.0, bx: -2, by: 0, material: 'steel' as MaterialType, locked: true },
+  { ax: -1, ay: 2.0, bx: 0, by: 0, material: 'steel' as MaterialType, locked: true },
+  { ax: 1, ay: 2.0, bx: 0, by: 0, material: 'steel' as MaterialType, locked: true },
+  { ax: 1, ay: 2.0, bx: 2, by: 0, material: 'steel' as MaterialType, locked: true },
+];
+const l6Starter = buildBlueprint(l6Anchors, l6StarterSpecs);
 const l6Solution = buildBlueprint(l6Anchors, [
   ...createDeckTruss({
     startX: -8,
@@ -292,10 +338,7 @@ const l6Solution = buildBlueprint(l6Anchors, [
     chordMaterial: 'steel',
     webMaterial: 'wood',
   }),
-  { ax: -1, ay: 2.0, bx: -2, by: 0, material: 'steel' },
-  { ax: -1, ay: 2.0, bx: 0, by: 0, material: 'steel' },
-  { ax: 1, ay: 2.0, bx: 0, by: 0, material: 'steel' },
-  { ax: 1, ay: 2.0, bx: 2, by: 0, material: 'steel' },
+  ...l6StarterSpecs,
   { ax: -8, ay: 2.5, bx: -6, by: 0, material: 'steel' },
   { ax: 8, ay: 2.5, bx: 6, by: 0, material: 'steel' },
   { ax: 0, ay: -4.5, bx: -4, by: 0, material: 'cable' },
@@ -310,13 +353,24 @@ export const LEVELS: LevelDef[] = [
     index: 0,
     season: 'spring',
     name: 'Der erste Übergang',
-    subtitle: '8 m Schlucht · Pkw',
-    budget: 4500,
+    subtitle: '8 m · Windmühle & Bonusstern · Pkw',
+    budget: 5200,
     availableMaterials: ['road', 'wood'],
     waterLevel: 4.5,
-    bounds: { minX: -10.5, maxX: 10.5, minY: -5.5, maxY: 6.2 },
+    bounds: { minX: -11.5, maxX: 11.5, minY: -5.8, maxY: 6.2 },
     buildBounds: { minX: -6, maxX: 6, minY: -5.0, maxY: 4.0 },
     goalX: 7.2,
+    specialBadge: { label: 'Windmühle · Stern', kind: 'stars' },
+    skyMood: 'golden',
+    mountainSeed: 101,
+    waterDecor: 'lilypads',
+    landmarks: [
+      { kind: 'windmill', side: 'left', offsetX: -4.2, scale: 1.05 },
+      { kind: 'flowerArch', side: 'right', offsetX: 0.6, scale: 1.05 },
+      { kind: 'balloon', side: 'sky', offsetX: -1.8, offsetY: -0.4, scale: 0.85, color: '#e0533c' },
+    ],
+    bonusStars: [{ x: 0, y: -0.75, label: 'Mitte' }],
+    starterBlueprint: l1Starter,
     cliffs: [
       {
         kind: 'left',
@@ -349,10 +403,9 @@ export const LEVELS: LevelDef[] = [
     ],
     anchors: l1Anchors,
     trees: [
-      { x: -9.4, y: 0, scale: 1.0, variant: 0 },
-      { x: -8.3, y: 0, scale: 0.78, variant: 1 },
-      { x: 8.6, y: 0, scale: 0.92, variant: 2 },
-      { x: 9.8, y: 0, scale: 1.1, variant: 0 },
+      { x: -13.2, y: 0, scale: 1.05, variant: 0 },
+      { x: 9.6, y: 0, scale: 0.92, variant: 2 },
+      { x: 11.0, y: 0, scale: 1.12, variant: 0 },
     ],
     vehicles: [
       {
@@ -372,20 +425,39 @@ export const LEVELS: LevelDef[] = [
       },
     ],
     solution: l1Solution,
-    hint: 'Dreiecke aus Holz stabilisieren die Fahrbahn zuverlässig.',
+    hint: 'Vervollständige die Dreiecke aus Holz bis zum rechten Ufer!',
   },
   {
     id: 'level_2',
     index: 1,
     season: 'spring',
     name: 'Kiesbank',
-    subtitle: '10 m Flussufer · Kombi & Transporter',
-    budget: 7200,
+    subtitle: '10 m Steigung · Segelboot-Passage',
+    budget: 8200,
     availableMaterials: ['road', 'wood', 'steel'],
     waterLevel: 4.8,
-    bounds: { minX: -12.0, maxX: 12.0, minY: -5.5, maxY: 6.5 },
-    buildBounds: { minX: -7, maxX: 7, minY: -5.0, maxY: 4.2 },
-    goalX: 8.4,
+    bounds: { minX: -12.5, maxX: 12.5, minY: -6.2, maxY: 6.5 },
+    buildBounds: { minX: -7, maxX: 7, minY: -5.6, maxY: 4.2 },
+    goalX: 8.6,
+    elevation: { leftY: 0, rightY: -1.0 },
+    specialBadge: { label: 'Steigung · Boot', kind: 'slope' },
+    skyMood: 'mist',
+    mountainSeed: 207,
+    waterDecor: 'buoys',
+    clearanceZone: {
+      x: 0,
+      y: 4.8,
+      width: 6.6,
+      height: 2.5,
+      kind: 'boat',
+      label: 'Segelboot-Passage',
+    },
+    landmarks: [
+      { kind: 'cabin', side: 'right', offsetX: 2.8, scale: 1.0 },
+      { kind: 'windsock', side: 'left', offsetX: 1.2, scale: 0.85 },
+      { kind: 'balloon', side: 'sky', offsetX: 3.2, offsetY: -0.6, scale: 0.72, color: '#0284c7' },
+    ],
+    bonusStars: [{ x: 1.0, y: -1.35 }],
     cliffs: [
       {
         kind: 'left',
@@ -401,27 +473,26 @@ export const LEVELS: LevelDef[] = [
       {
         kind: 'right',
         points: [
-          { x: 5, y: 0 },
-          { x: 24, y: 0 },
+          { x: 5, y: -1.0 },
+          { x: 24, y: -1.0 },
           { x: 24, y: 12 },
           { x: 6.8, y: 12 },
-          { x: 6.2, y: 6.6 },
-          { x: 5, y: 2.4 },
+          { x: 6.2, y: 5.8 },
+          { x: 5, y: 1.4 },
         ],
       },
     ],
     terrainSegments: [
       { x1: -24, y1: 0, x2: -5, y2: 0, driveable: true },
-      { x1: 5, y1: 0, x2: 24, y2: 0, driveable: true },
+      { x1: 5, y1: -1.0, x2: 24, y2: -1.0, driveable: true },
       { x1: -5, y1: 0, x2: -5, y2: 2.4, driveable: false },
-      { x1: 5, y1: 0, x2: 5, y2: 2.4, driveable: false },
+      { x1: 5, y1: -1.0, x2: 5, y2: 1.4, driveable: false },
     ],
     anchors: l2Anchors,
     trees: [
-      { x: -11.2, y: 0, scale: 1.05, variant: 1 },
+      { x: -11.4, y: 0, scale: 1.05, variant: 1 },
       { x: -9.8, y: 0, scale: 0.85, variant: 0 },
-      { x: 9.8, y: 0, scale: 0.9, variant: 2 },
-      { x: 11.2, y: 0, scale: 1.12, variant: 1 },
+      { x: 12.2, y: -1.0, scale: 1.0, variant: 2 },
     ],
     vehicles: [
       {
@@ -429,7 +500,7 @@ export const LEVELS: LevelDef[] = [
         type: 'suv',
         label: 'Kombi',
         startX: -8.2,
-        goalX: 8.4,
+        goalX: 8.6,
         mass: 1100,
         wheelBase: 1.65,
         wheelRadius: 0.31,
@@ -444,7 +515,7 @@ export const LEVELS: LevelDef[] = [
         type: 'van',
         label: 'Transporter',
         startX: -11.6,
-        goalX: 8.4,
+        goalX: 8.6,
         mass: 1300,
         wheelBase: 1.85,
         wheelRadius: 0.32,
@@ -457,20 +528,34 @@ export const LEVELS: LevelDef[] = [
       },
     ],
     solution: l2Solution,
-    hint: 'Nutze die unteren Felsanker für schräge Druckstreben.',
+    hint: 'Baue eine sanfte Steigung nach oben und halte die Bootspassage frei!',
   },
   {
     id: 'level_3',
     index: 2,
     season: 'spring',
     name: 'Felsspalte',
-    subtitle: '12 m mit Mittelpfeiler · 2 Fahrzeuge',
-    budget: 9500,
+    subtitle: '12 m · Wasserfall & Ruinen-Pfeiler',
+    budget: 10800,
     availableMaterials: ['road', 'wood', 'steel'],
     waterLevel: 5.0,
-    bounds: { minX: -13.0, maxX: 13.0, minY: -5.8, maxY: 6.8 },
-    buildBounds: { minX: -8.0, maxX: 8.0, minY: -5.2, maxY: 4.5 },
+    bounds: { minX: -13.2, maxX: 13.2, minY: -6.0, maxY: 6.8 },
+    buildBounds: { minX: -8.0, maxX: 8.0, minY: -5.4, maxY: 4.5 },
     goalX: 9.2,
+    specialBadge: { label: 'Ruine · Wasserfall', kind: 'ruin' },
+    skyMood: 'dawn',
+    mountainSeed: 313,
+    waterDecor: 'rapids',
+    landmarks: [
+      { kind: 'waterfall', side: 'center', offsetX: 0, offsetY: -1.8, scale: 1.05 },
+      { kind: 'watchtower', side: 'center', offsetY: 0.05, scale: 0.9 },
+      { kind: 'tent', side: 'right', offsetX: 2.8, scale: 0.95, color: '#f59e0b' },
+    ],
+    bonusStars: [
+      { x: -3.0, y: -0.7 },
+      { x: 3.0, y: -0.7 },
+    ],
+    starterBlueprint: l3Starter,
     cliffs: [
       {
         kind: 'left',
@@ -513,10 +598,9 @@ export const LEVELS: LevelDef[] = [
     ],
     anchors: l3Anchors,
     trees: [
-      { x: -11.6, y: 0, scale: 1.0, variant: 2 },
-      { x: -10.4, y: 0, scale: 0.78, variant: 0 },
-      { x: 10.4, y: 0, scale: 0.9, variant: 1 },
-      { x: 11.8, y: 0, scale: 1.08, variant: 0 },
+      { x: -12.6, y: 0, scale: 1.0, variant: 2 },
+      { x: 10.6, y: 0, scale: 0.9, variant: 1 },
+      { x: 12.0, y: 0, scale: 1.08, variant: 0 },
     ],
     vehicles: [
       {
@@ -552,20 +636,31 @@ export const LEVELS: LevelDef[] = [
       },
     ],
     solution: l3Solution,
-    hint: 'Der Mittelpfeiler stützt die Fahrbahn in der Mitte.',
+    hint: 'Die Stahlstützen am Mittelpfeiler stehen schon – ergänze beide Hälften!',
   },
   {
     id: 'level_4',
     index: 3,
     season: 'spring',
     name: 'Seilgewölbe',
-    subtitle: '14 m mit Kabeltürmen · Seilbrücke',
-    budget: 15000,
+    subtitle: '14 m · Seitenwind & Leuchtturm',
+    budget: 16500,
     availableMaterials: ['road', 'wood', 'steel', 'cable'],
     waterLevel: 5.0,
-    bounds: { minX: -13.8, maxX: 13.8, minY: -6.2, maxY: 6.5 },
+    bounds: { minX: -14.2, maxX: 14.2, minY: -6.2, maxY: 6.5 },
     buildBounds: { minX: -8.5, maxX: 8.5, minY: -5.6, maxY: 4.4 },
     goalX: 10.0,
+    wind: { force: 2.4, gustAmp: 1.4, gustPeriod: 3.8, label: 'Canyon-Böen' },
+    specialBadge: { label: 'Seitenwind', kind: 'wind' },
+    skyMood: 'storm',
+    mountainSeed: 419,
+    waterDecor: 'mist',
+    landmarks: [
+      { kind: 'windsock', side: 'left', offsetX: 0.8, scale: 1.0 },
+      { kind: 'lighthouse', side: 'right', offsetX: 2.4, scale: 1.0 },
+      { kind: 'balloon', side: 'sky', offsetX: -0.6, offsetY: -0.8, scale: 0.9, color: '#eab308' },
+    ],
+    starterBlueprint: l4Starter,
     cliffs: [
       {
         kind: 'left',
@@ -614,10 +709,8 @@ export const LEVELS: LevelDef[] = [
     ],
     anchors: l4Anchors,
     trees: [
-      { x: -12.2, y: 0, scale: 1.0, variant: 0 },
-      { x: -11.0, y: 0, scale: 0.8, variant: 2 },
-      { x: 11.2, y: 0, scale: 0.92, variant: 1 },
-      { x: 12.6, y: 0, scale: 1.05, variant: 0 },
+      { x: -12.6, y: 0, scale: 1.0, variant: 0 },
+      { x: 13.0, y: 0, scale: 1.05, variant: 0 },
     ],
     vehicles: [
       {
@@ -653,20 +746,38 @@ export const LEVELS: LevelDef[] = [
       },
     ],
     solution: l4Solution,
-    hint: 'Seile tragen enorme Zuglasten von den Türmen zur Fahrbahn.',
+    hint: 'Starke Windböen! Sichere die Fahrbahn mit straffen Zugseilen an beiden Türmen.',
   },
   {
     id: 'level_5',
     index: 4,
     season: 'spring',
     name: 'Schwerlast-Prüfung',
-    subtitle: '14 m Stahl-Fachwerk · Schwerer Lkw',
-    budget: 23000,
+    subtitle: '14 m Gefälle · Fabrik, Kran & Frachter',
+    budget: 24500,
     availableMaterials: ['road', 'wood', 'steel', 'cable'],
-    waterLevel: 5.0,
-    bounds: { minX: -14.0, maxX: 14.0, minY: -6.2, maxY: 6.8 },
+    waterLevel: 5.2,
+    bounds: { minX: -14.5, maxX: 14.5, minY: -6.2, maxY: 6.8 },
     buildBounds: { minX: -8.5, maxX: 8.5, minY: -5.6, maxY: 4.5 },
-    goalX: 10.0,
+    goalX: 10.2,
+    elevation: { leftY: 0, rightY: 0.5 },
+    specialBadge: { label: 'Frachtschiff · Gefälle', kind: 'ship' },
+    skyMood: 'twilight',
+    mountainSeed: 523,
+    waterDecor: 'buoys',
+    clearanceZone: {
+      x: 0,
+      y: 5.2,
+      width: 7.4,
+      height: 2.6,
+      kind: 'ship',
+      label: 'Frachtschiff-Kanal',
+    },
+    landmarks: [
+      { kind: 'factory', side: 'left', offsetX: -5.2, scale: 0.96 },
+      { kind: 'crane', side: 'right', offsetX: 1.8, scale: 1.0 },
+    ],
+    starterBlueprint: l5Starter,
     cliffs: [
       {
         kind: 'left',
@@ -682,33 +793,28 @@ export const LEVELS: LevelDef[] = [
       {
         kind: 'right',
         points: [
-          { x: 7, y: 0 },
-          { x: 26, y: 0 },
+          { x: 7, y: 0.5 },
+          { x: 26, y: 0.5 },
           { x: 26, y: 12 },
           { x: 9.0, y: 12 },
-          { x: 8.4, y: 7.2 },
-          { x: 7, y: 2.8 },
+          { x: 8.4, y: 7.6 },
+          { x: 7, y: 3.2 },
         ],
       },
     ],
     terrainSegments: [
       { x1: -26, y1: 0, x2: -7, y2: 0, driveable: true },
-      { x1: 7, y1: 0, x2: 26, y2: 0, driveable: true },
+      { x1: 7, y1: 0.5, x2: 26, y2: 0.5, driveable: true },
     ],
     anchors: l5Anchors,
-    trees: [
-      { x: -12.4, y: 0, scale: 1.0, variant: 1 },
-      { x: -11.2, y: 0, scale: 0.78, variant: 2 },
-      { x: 11.2, y: 0, scale: 0.94, variant: 0 },
-      { x: 12.8, y: 0, scale: 1.12, variant: 1 },
-    ],
+    trees: [],
     vehicles: [
       {
         id: 'v1',
         type: 'truck',
         label: 'Lkw',
         startX: -10.5,
-        goalX: 10.0,
+        goalX: 10.2,
         mass: 2500,
         wheelBase: 2.65,
         wheelRadius: 0.38,
@@ -720,20 +826,37 @@ export const LEVELS: LevelDef[] = [
       },
     ],
     solution: l5Solution,
-    hint: 'Der schwere Lkw erfordert ein massives Stahl-Fachwerk.',
+    hint: 'Schwerer Lkw bergab über den Frachtkanal – baue durchgehend aus Stahl!',
   },
   {
     id: 'level_6',
     index: 5,
     season: 'spring',
     name: 'Inselpfeiler-Pass',
-    subtitle: '16 m Konvoi · Mittelinsel & Turm',
-    budget: 28000,
+    subtitle: '16 m Sturm-Festung · 3 Fahrzeuge',
+    budget: 30000,
     availableMaterials: ['road', 'wood', 'steel', 'cable'],
     waterLevel: 5.2,
-    bounds: { minX: -15.5, maxX: 15.5, minY: -6.5, maxY: 7.0 },
+    bounds: { minX: -15.8, maxX: 15.8, minY: -6.5, maxY: 7.0 },
     buildBounds: { minX: -9.5, maxX: 9.5, minY: -5.8, maxY: 4.6 },
     goalX: 11.4,
+    wind: { force: -2.0, gustAmp: 1.5, gustPeriod: 3.2, label: 'Sturmböen' },
+    specialBadge: { label: 'Sturm · Festung', kind: 'wind' },
+    skyMood: 'golden',
+    mountainSeed: 641,
+    waterDecor: 'rapids',
+    landmarks: [
+      { kind: 'waterfall', side: 'center', offsetX: -4.2, offsetY: -2.0, scale: 0.9 },
+      { kind: 'castle', side: 'right', offsetX: 3.1, scale: 1.05, color: '#1e40af' },
+      { kind: 'sunkenShip', side: 'water', offsetX: -4.2, offsetY: 0.05, scale: 0.95 },
+      { kind: 'windsock', side: 'left', offsetX: 1.0, scale: 0.95 },
+    ],
+    bonusStars: [
+      { x: -4.0, y: -0.75 },
+      { x: 0.0, y: -0.75 },
+      { x: 4.0, y: -0.75 },
+    ],
+    starterBlueprint: l6Starter,
     cliffs: [
       {
         kind: 'left',
@@ -787,8 +910,6 @@ export const LEVELS: LevelDef[] = [
     trees: [
       { x: -13.8, y: 0, scale: 1.0, variant: 0 },
       { x: -12.4, y: 0, scale: 0.84, variant: 2 },
-      { x: 12.6, y: 0, scale: 0.9, variant: 1 },
-      { x: 14.0, y: 0, scale: 1.1, variant: 0 },
     ],
     vehicles: [
       {
@@ -840,7 +961,7 @@ export const LEVELS: LevelDef[] = [
       },
     ],
     solution: l6Solution,
-    hint: 'Kombiniere Stahl-Obergurt, Mittelpfeiler und Seile vom Turm.',
+    hint: 'Gegenwind zur Burg! Verbinde Stahl-Obergurt, Mittelpfeiler und Turmseile.',
   },
   ...generateExtraLevels(),
 ];

@@ -98,8 +98,18 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     }
   }
 
+  const leftY = level.elevation?.leftY ?? 0;
+  const rightY = level.elevation?.rightY ?? 0;
+  const gravityScale = level.gravityScale ?? 1;
+  const iceSurface = level.iceSurface ?? false;
+  const bonusStars = (level.bonusStars ?? []).map((s) => ({
+    x: s.x,
+    y: s.y,
+    collected: false,
+  }));
+
   const vehicles: SimVehicle[] = level.vehicles.map((spec) => {
-    const wheelY = -spec.wheelRadius;
+    const wheelY = leftY - spec.wheelRadius;
     const rear = createWheel(spec.startX - spec.wheelBase * 0.5, wheelY, spec);
     const front = createWheel(spec.startX + spec.wheelBase * 0.5, wheelY, spec);
     return {
@@ -125,6 +135,12 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     vehicles,
     terrainSegments: level.terrainSegments,
     waterLevel: level.waterLevel,
+    goalY: rightY,
+    wind: level.wind,
+    gravityScale,
+    iceSurface,
+    bonusStars,
+    starsCollected: 0,
     time: 0,
     status: 'running',
     brokenCount: 0,
@@ -251,6 +267,12 @@ export function stepSimulation(
   const lambdas = new Float64Array(sim.members.length);
   const stepMaxForce = new Float64Array(sim.members.length);
 
+  const gravity = GRAVITY * (sim.gravityScale ?? 1);
+  const currentWind = sim.wind
+    ? sim.wind.force +
+      Math.sin((sim.time * Math.PI * 2) / Math.max(0.8, sim.wind.gustPeriod)) * sim.wind.gustAmp
+    : 0;
+
   for (let s = 0; s < SUBSTEPS; s++) {
     lambdas.fill(0);
 
@@ -260,7 +282,8 @@ export function stepSimulation(
       if (n.fixed) continue;
       n.px = n.x;
       n.py = n.y;
-      n.vy += GRAVITY * subDt;
+      n.vx += currentWind * subDt;
+      n.vy += gravity * subDt;
       const drag = n.y > sim.waterLevel ? WATER_DRAG : LINEAR_DAMPING;
       n.vx *= drag;
       n.vy *= drag;
@@ -276,7 +299,7 @@ export function stepSimulation(
       for (const w of wheels) {
         w.px = w.x;
         w.py = w.y;
-        w.vy += GRAVITY * subDt;
+        w.vy += gravity * subDt;
         const inWater = w.y + w.radius > sim.waterLevel;
         if (inWater) {
           if (!w.hitWater && Math.abs(w.vy) > 1.2) {
@@ -441,10 +464,12 @@ export function stepSimulation(
         // Retain motor drive boost gently if grounded, or brake neatly once past the flag
         if (w.grounded) {
           if (v.reachedGoal) {
-            w.vx *= 0.96;
+            w.vx *= sim.iceSurface ? 0.985 : 0.96;
           } else if (!v.failed && v.elapsed >= (v.spec.startDelay ?? 0)) {
-            const blended = w.vx * 0.72 + prevVx * 0.28;
-            w.vx = Math.max(-6, Math.min(v.spec.targetSpeed * 1.35, blended));
+            const blend = sim.iceSurface ? 0.5 : 0.72;
+            const blended = w.vx * blend + prevVx * (1 - blend);
+            const maxMul = sim.iceSurface ? 1.5 : 1.35;
+            w.vx = Math.max(-6, Math.min(v.spec.targetSpeed * maxMul, blended));
           }
         }
         w.angle += (w.vx * subDt) / w.radius;
@@ -565,10 +590,22 @@ export function stepSimulation(
       sim.events.push({ type: 'fail', reason: 'stalled', x: midX, y: midY });
     }
 
+    // Check bonus star checkpoint collection
+    if (!v.failed && sim.bonusStars.length > 0) {
+      for (const star of sim.bonusStars) {
+        if (star.collected) continue;
+        if (Math.hypot(v.cx - star.x, v.cy - star.y) < 1.75) {
+          star.collected = true;
+          sim.starsCollected++;
+          sim.events.push({ type: 'star', x: star.x, y: star.y });
+        }
+      }
+    }
+
     // Check goal reached
     if (!v.reachedGoal && !v.failed && v.rear.x >= v.spec.goalX - 0.6 && midY < sim.waterLevel - 0.8) {
       v.reachedGoal = true;
-      sim.events.push({ type: 'goal', x: v.spec.goalX, y: 0, vehicleId: v.spec.id });
+      sim.events.push({ type: 'goal', x: v.spec.goalX, y: sim.goalY, vehicleId: v.spec.id });
     }
 
     if (v.reachedGoal) arrived++;

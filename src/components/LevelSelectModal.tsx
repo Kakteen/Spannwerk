@@ -162,9 +162,6 @@ export function LevelSelectModal({
                     <div className="font-display text-base font-semibold text-[#142d42] mt-0.5 truncate">
                       {lvl.name}
                     </div>
-                    <div className="text-[11px] text-[#5c7388] truncate mt-0.5">
-                      {lvl.subtitle}
-                    </div>
                   </div>
                   <div
                     className="flex items-center gap-0.5 shrink-0 pt-0.5"
@@ -184,11 +181,15 @@ export function LevelSelectModal({
                 </div>
                 <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-[#496278]">
                   <span className="truncate">{lvl.subtitle}</span>
-                  {p?.completed && (
+                  {p?.completed ? (
                     <span className="font-mono tabular-nums text-[#1f6f52] font-medium shrink-0">
                       Best: {formatCurrency(p.bestCost)}
                     </span>
-                  )}
+                  ) : lvl.specialBadge ? (
+                    <span className="text-[10px] font-semibold text-[#b45309] shrink-0">
+                      {lvl.specialBadge.label}
+                    </span>
+                  ) : null}
                 </div>
               </button>
             );

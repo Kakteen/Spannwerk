@@ -287,6 +287,9 @@ export function LobbyView({
                     <h2 className="font-display text-2xl font-bold leading-tight mt-0.5">
                       {selectedLevel.name}
                     </h2>
+                    <div className="text-xs font-medium text-[#b45309] mt-0.5">
+                      {selectedLevel.subtitle}
+                    </div>
                   </div>
                   <button
                     type="button"

@@ -1,5 +1,6 @@
 import {
   Activity,
+  Anchor,
   Eraser,
   FastForward,
   Grid3X3,
@@ -9,16 +10,32 @@ import {
   Pause,
   Play,
   Redo2,
+  Snowflake,
   Square,
+  Star,
   Trash2,
+  TrendingUp,
   Undo2,
   Volume2,
   VolumeX,
   Wand2,
+  Wind,
+  Wrench,
 } from 'lucide-react';
 import { MATERIALS } from '../game/materials';
 import { formatCurrency } from '../game/rules';
-import { HudSnapshot, MaterialType, SEASONS, ToolType } from '../game/types';
+import { HudSnapshot, MaterialType, SEASONS, SpecialBadge, ToolType } from '../game/types';
+
+function SpecialIcon({ kind }: { kind: SpecialBadge['kind'] }) {
+  const cls = 'w-3 h-3 shrink-0';
+  if (kind === 'wind') return <Wind className={cls} />;
+  if (kind === 'slope') return <TrendingUp className={cls} />;
+  if (kind === 'ship') return <Anchor className={cls} />;
+  if (kind === 'ruin') return <Wrench className={cls} />;
+  if (kind === 'ice') return <Snowflake className={cls} />;
+  if (kind === 'stars') return <Star className={cls} />;
+  return <Wind className={cls} />;
+}
 
 interface GameHudProps {
   snapshot: HudSnapshot;
@@ -123,6 +140,15 @@ export function GameHud({
             <div className="font-display text-base font-bold text-[#142d42] leading-tight mt-0.5 whitespace-nowrap">
               {snapshot.levelName}
             </div>
+            {snapshot.specialBadge && (
+              <div
+                data-testid="special-badge"
+                className="inline-flex items-center gap-1 mt-1 text-[10px] font-semibold text-[#b45309] leading-none"
+              >
+                <SpecialIcon kind={snapshot.specialBadge.kind} />
+                <span>{snapshot.specialBadge.label}</span>
+              </div>
+            )}
           </button>
 
           <div className="h-8 w-px bg-[#1e3a52]/12 hidden sm:block" aria-hidden="true" />
@@ -437,6 +463,15 @@ export function GameHud({
                 {Math.round(snapshot.simMaxStress * 100)}%
               </span>
             </div>
+
+            {snapshot.starsTotal > 0 && (
+              <div className="flex items-center gap-1 text-sm tabular-nums whitespace-nowrap text-[#fde047]">
+                <Star className="w-3.5 h-3.5 fill-current" />
+                <span className="font-mono font-semibold">
+                  {snapshot.starsCollected}/{snapshot.starsTotal}
+                </span>
+              </div>
+            )}
 
             <button
               type="button"
