@@ -1,4 +1,9 @@
 import {
+  computeLevelDifficultyMetrics,
+  expandBoundsForLevel,
+  generateCreativeBonusStars,
+} from './difficulty';
+import {
   buildBasculeBridge,
   buildDoubleLiftBridge,
   buildHydraulicLiftBridge,
@@ -1567,9 +1572,19 @@ export function generateExtraLevels(): LevelDef[] {
         { id: 'a_left_low', x: -halfSpan, y: leftRockY, fixed: true, anchorKind: 'rock' },
         { id: 'a_right_low', x: halfSpan, y: rightRockY, fixed: true, anchorKind: 'rock' }
       );
-      const useMidPier = arch === 'splitHeight' || arch === 'mountainPass' || span >= 16;
+      const useTwinElevPiers = span >= 20 && hasHeavy;
+      const useMidPier = !useTwinElevPiers && (arch === 'splitHeight' || arch === 'mountainPass' || span >= 16);
       const midX = deckXs[Math.floor(panels / 2)];
-      if (useMidPier) {
+      const ep1X = deckXs[Math.max(2, Math.floor(panels / 3))];
+      const ep2X = deckXs[Math.min(panels - 2, Math.ceil((panels * 2) / 3))];
+      if (useTwinElevPiers) {
+        anchors.push(
+          { id: 'a_elev_p1', x: ep1X, y: 2.5, fixed: true, anchorKind: 'rock' },
+          { id: 'a_elev_p2', x: ep2X, y: 2.5, fixed: true, anchorKind: 'rock' }
+        );
+        addPierCliff(ep1X, 2.5, 0.65);
+        addPierCliff(ep2X, 2.5, 0.65);
+      } else if (useMidPier) {
         anchors.push({ id: 'a_elev_mid', x: midX, y: 2.5, fixed: true, anchorKind: 'rock' });
         addPierCliff(midX, 2.5, 0.65);
       }
@@ -1586,7 +1601,10 @@ export function generateExtraLevels(): LevelDef[] {
         { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: 'steel' },
         { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: 'steel' },
       ];
-      if (useMidPier) {
+      if (useTwinElevPiers) {
+        addPierBraces(ep1X, 2.5, 'steel');
+        addPierBraces(ep2X, 2.5, 'steel');
+      } else if (useMidPier) {
         addPierBraces(midX, 2.5, 'steel');
       }
       mountTag = archLabel;
@@ -1799,12 +1817,16 @@ export function generateExtraLevels(): LevelDef[] {
       arch === 'downhill' ||
       arch === 'splitHeight' ||
       arch === 'mountainPass';
+    const isDeepCanyon = arch === 'deepValley';
+    // Allow progressive elevation differences across nearly all non-hydraulic archetypes
+    // (pure cable-stayed single-tower / suspension decks stay level unless deepValley)
     const canSlope =
       !isHydraulic &&
-      !hasTowerAnchor &&
-      arch !== 'throughTruss' &&
-      arch !== 'arch' &&
-      (!hasInteriorPier || isElevArchetype);
+      arch !== 'woodChallenge' &&
+      arch !== 'asymmetricTower' &&
+      arch !== 'suspension' &&
+      arch !== 'islandTower' &&
+      (!hasTowerAnchor || isElevArchetype || isDeepCanyon || levelNum === 100);
 
     let specialPick = SPECIAL_ROTATION[(idx * 3 + Math.floor(idx / 4) + chapter) % SPECIAL_ROTATION.length];
     if (specialPick === 'slope' && !canSlope) specialPick = 'stars';
@@ -1838,43 +1860,68 @@ export function generateExtraLevels(): LevelDef[] {
     let iceSurface: boolean | undefined;
     let elevation: LevelElevation | undefined;
     let waterConfig: DynamicWaterConfig | undefined;
+    let effectiveWaterLevel = waterLevel;
     let specialBadge: SpecialBadge;
     let specialTag: string;
 
-    const applyLinearSlope = (slopeDelta: number, profile: LevelElevation['profile']) => {
-      elevation = { leftY: 0, rightY: slopeDelta, profile };
-      const dyAt = (x: number) => ((x + halfSpan) / span) * slopeDelta;
+    const applyElevationShift = (
+      leftY: number,
+      rightY: number,
+      profile: LevelElevation['profile']
+    ) => {
+      const rLeftY = Math.round(leftY * 100) / 100;
+      const rRightY = Math.round(rightY * 100) / 100;
+      elevation = { leftY: rLeftY, rightY: rRightY, profile };
+      const dyAt = (x: number) => {
+        const t = Math.max(0, Math.min(1, (x + halfSpan) / span));
+        return rLeftY + (rRightY - rLeftY) * t;
+      };
       for (const a of anchors) {
-        if (a.x > -halfSpan + 0.05) {
-          a.y = Math.round((a.y + dyAt(a.x)) * 100) / 100;
-        }
+        a.y = Math.round((a.y + dyAt(a.x)) * 100) / 100;
       }
       for (const n of solution.nodes) {
-        if (n.x > -halfSpan + 0.05 && n.x <= halfSpan + 0.05) {
+        if (n.x < -halfSpan - 0.05) {
+          n.y = Math.round((n.y + rLeftY) * 100) / 100;
+        } else if (n.x <= halfSpan + 0.05) {
           n.y = Math.round((n.y + dyAt(n.x)) * 100) / 100;
-        } else if (n.x > halfSpan + 0.05) {
-          n.y = Math.round((n.y + slopeDelta) * 100) / 100;
+        } else {
+          n.y = Math.round((n.y + rRightY) * 100) / 100;
         }
       }
-      // Shift interior pier polygons so pier foundation stays flush beneath shifted anchors
+      // Shift interior pier and tower polygons cleanly beneath shifted anchors
       for (const c of cliffs) {
         if (c.kind === 'pier') {
           const cx = (c.points[0].x + c.points[1].x) * 0.5;
           const dy = dyAt(cx);
           c.points[0].y += dy;
           c.points[1].y += dy;
+        } else if (c.kind === 'tower') {
+          const cx = (c.points[0].x + c.points[1].x) * 0.5;
+          const dy = dyAt(cx);
+          for (const pt of c.points) {
+            pt.y += dy;
+          }
         }
+      }
+      const lCliff = cliffs.find((c) => c.kind === 'left');
+      if (lCliff) {
+        lCliff.points[0].y += rLeftY;
+        lCliff.points[1].y += rLeftY;
+        lCliff.points[2].y += rLeftY;
       }
       const rCliff = cliffs.find((c) => c.kind === 'right');
       if (rCliff) {
-        rCliff.points[0].y += slopeDelta;
-        rCliff.points[1].y += slopeDelta;
-        rCliff.points[rCliff.points.length - 1].y += slopeDelta;
+        rCliff.points[0].y += rRightY;
+        rCliff.points[1].y += rRightY;
+        rCliff.points[rCliff.points.length - 1].y += rRightY;
       }
       for (const seg of terrainSegments) {
-        if (seg.x1 >= halfSpan - 0.1 && seg.x2 >= halfSpan - 0.1) {
-          seg.y1 += slopeDelta;
-          seg.y2 += slopeDelta;
+        if (seg.x2 <= -halfSpan + 0.1) {
+          seg.y1 += rLeftY;
+          seg.y2 += rLeftY;
+        } else if (seg.x1 >= halfSpan - 0.1 && seg.x2 >= halfSpan - 0.1) {
+          seg.y1 += rRightY;
+          seg.y2 += rRightY;
         } else if (seg.x1 > -halfSpan + 0.1 && seg.x2 < halfSpan - 0.1) {
           const mid = (seg.x1 + seg.x2) * 0.5;
           const dy = dyAt(mid);
@@ -1882,7 +1929,20 @@ export function generateExtraLevels(): LevelDef[] {
           seg.y2 += dy;
         }
       }
+      // Keep water strictly below the lowest deck point with generous canyon clearance
+      const lowestRoadY = Math.max(rLeftY, rRightY);
+      const minClearWater = lowestRoadY + (isDeepCanyon ? 4.4 : 3.2);
+      if (effectiveWaterLevel < minClearWater) {
+        effectiveWaterLevel = Math.round(minClearWater * 10) / 10;
+      }
     };
+
+    // Helper: compute chapter-scaled max safe slope magnitude (capped at 24% grade so trucks never stall!)
+    const maxSafeDelta = (preferred: number) => Math.round(Math.min(preferred, span * 0.23) * 100) / 100;
+
+    // Progressive chapter height-delta curve: 0.7m (Ch0) -> 5.0m (Ch9)
+    const chapterElevBase = [0.75, 1.15, 1.6, 2.05, 2.5, 3.1, 3.4, 3.8, 4.3, 4.9][chapter] ?? 4.9;
+    const chapterElevSpread = (offset % 3) * 0.28 + (idx % 2 === 0 ? 0.15 : 0);
 
     if (isHydraulic && hydraulicResult) {
       specialBadge = {
@@ -1893,8 +1953,8 @@ export function generateExtraLevels(): LevelDef[] {
       if (chapter >= 8 && offset % 2 === 0) {
         waterConfig = {
           mode: 'lock',
-          baseLevel: waterLevel,
-          targetLevel: Math.max(2.6, waterLevel - 1.2),
+          baseLevel: effectiveWaterLevel,
+          targetLevel: Math.max(2.6, effectiveWaterLevel - 1.2),
           startTime: 0.4,
           duration: 5.5,
           currentForce: 0.85,
@@ -1903,15 +1963,20 @@ export function generateExtraLevels(): LevelDef[] {
         };
       }
     } else if (isElevArchetype) {
-      const mag =
+      const mag = maxSafeDelta(
         arch === 'splitHeight'
-          ? 1.6 + (offset % 2) * 0.45
+          ? chapterElevBase + 0.35 + chapterElevSpread * 0.6
           : arch === 'mountainPass'
-            ? 1.8
-            : 1.3 + (offset % 3) * 0.3;
-      const slopeDelta = arch === 'downhill' ? mag : arch === 'uphill' ? -mag : idx % 2 === 0 ? -mag : mag;
-      applyLinearSlope(
-        Math.round(slopeDelta * 100) / 100,
+            ? chapterElevBase + 0.55 + chapterElevSpread * 0.5
+            : chapterElevBase + chapterElevSpread
+      );
+      const goUp = arch === 'uphill' ? true : arch === 'downhill' ? false : idx % 2 === 0;
+      const halfM = Math.round(mag * 0.5 * 100) / 100;
+      const leftY = goUp ? halfM : -halfM;
+      const rightY = goUp ? -halfM : halfM;
+      applyElevationShift(
+        leftY,
+        rightY,
         arch === 'uphill'
           ? 'uphill'
           : arch === 'downhill'
@@ -1921,7 +1986,7 @@ export function generateExtraLevels(): LevelDef[] {
               : 'splitHeight'
       );
       specialBadge = {
-        label: `${slopeDelta < 0 ? 'Steigung' : 'Gefälle'} ${Math.abs(slopeDelta).toFixed(1).replace('.', ',')} m`,
+        label: `${goUp ? 'Steigung' : 'Gefälle'} ${Math.abs(rightY - leftY).toFixed(1).replace('.', ',')} m`,
         kind: arch === 'mountainPass' ? 'viaduct' : 'slope',
       };
       specialTag = archLabel;
@@ -1929,8 +1994,8 @@ export function generateExtraLevels(): LevelDef[] {
       const rise = 1.6 + (chapter >= 9 ? 0.5 : 0);
       waterConfig = {
         mode: offset % 2 === 0 ? 'flood' : 'lock',
-        baseLevel: waterLevel,
-        targetLevel: Math.max(2.4, waterLevel - rise),
+        baseLevel: effectiveWaterLevel,
+        targetLevel: Math.max(2.4, effectiveWaterLevel - rise),
         startTime: 0.3,
         duration: 6.0,
         currentForce: 1.45,
@@ -1955,11 +2020,13 @@ export function generateExtraLevels(): LevelDef[] {
       specialBadge = { label: levelNum === 100 ? 'Finale · Orkan' : wind.label, kind: 'wind' };
       specialTag = wind.label;
       if (levelNum === 100) {
-        gravityScale = 1.14;
+        // Grand Finale: dramatic multi-elevation mega-viaduct + flood + wind + heavy gravity!
+        applyElevationShift(1.5, -1.7, 'splitHeight');
+        gravityScale = 1.12;
         waterConfig = {
           mode: 'flood',
-          baseLevel: waterLevel,
-          targetLevel: Math.max(2.8, waterLevel - 1.8),
+          baseLevel: effectiveWaterLevel,
+          targetLevel: Math.max(3.6, effectiveWaterLevel - 1.6),
           startTime: 0.5,
           duration: 8.5,
           currentForce: 1.8,
@@ -1977,7 +2044,7 @@ export function generateExtraLevels(): LevelDef[] {
               : 'boat';
       clearanceZone = {
         x: 0,
-        y: waterLevel,
+        y: effectiveWaterLevel,
         width: Math.min(span - 3, kind === 'ship' ? 7.6 : 6.2),
         height: 2.35,
         kind,
@@ -1989,11 +2056,15 @@ export function generateExtraLevels(): LevelDef[] {
       specialBadge = { label: 'Ruine reparieren', kind: 'ruin' };
       specialTag = 'Ruine';
     } else if (specialPick === 'slope' && canSlope) {
-      const mag = Math.min(1.5, 0.75 + chapter * 0.1);
-      const slopeDelta = levelNum % 2 === 0 ? -mag : mag;
-      applyLinearSlope(slopeDelta, slopeDelta < 0 ? 'uphill' : 'downhill');
-      specialBadge = { label: slopeDelta < 0 ? 'Steilhang hoch' : 'Steilhang ab', kind: 'slope' };
-      specialTag = slopeDelta < 0 ? 'Steigung' : 'Gefälle';
+      const mag = maxSafeDelta(chapterElevBase * 0.85 + chapterElevSpread * 0.55);
+      const goUp = levelNum % 2 === 0;
+      const halfM = Math.round(mag * 0.5 * 100) / 100;
+      applyElevationShift(goUp ? halfM : -halfM, goUp ? -halfM : halfM, goUp ? 'uphill' : 'downhill');
+      specialBadge = {
+        label: `${goUp ? 'Steigung' : 'Gefälle'} ${mag.toFixed(1).replace('.', ',')} m`,
+        kind: 'slope',
+      };
+      specialTag = goUp ? 'Steigung' : 'Gefälle';
     } else if (specialPick === 'gravity') {
       if (chapter >= 5) {
         gravityScale = Math.round((1.08 + (chapter - 5) * 0.02) * 100) / 100;
@@ -2010,19 +2081,75 @@ export function generateExtraLevels(): LevelDef[] {
       specialTag = 'Eisglätte';
     } else {
       const starCount = span >= 16 ? 3 : 2;
-      bonusStars = [];
-      for (let si = 0; si < starCount; si++) {
-        const sx = -halfSpan * 0.55 + (si / Math.max(1, starCount - 1)) * halfSpan * 1.1;
-        bonusStars.push({ x: Math.round(sx * 2) / 2, y: -0.75 });
-      }
       specialBadge = { label: `${starCount} Bonussterne`, kind: 'stars' };
       specialTag = `${starCount} Sterne`;
     }
     prevSpecialTag = specialTag;
 
-    // For deepValley, add a dramatic waterfall backdrop
-    if (arch === 'deepValley' && !landmarks.some((l) => l.kind === 'waterfall')) {
+    // Progressive ambient elevation variation on eligible non-elevation, non-hydraulic levels
+    // so height differences visibly grow across the ENTIRE campaign (not only in Chapter 5!)
+    if (!elevation && canSlope && levelNum !== 100 && !isHydraulic) {
+      const shouldAddRelief = isDeepCanyon || (chapter >= 1 && (idx + chapter) % 2 === 0);
+      if (shouldAddRelief) {
+        const mag = maxSafeDelta(
+          isDeepCanyon
+            ? chapterElevBase * 0.85
+            : Math.max(0.6, chapterElevBase * (0.48 + (offset % 3) * 0.14))
+        );
+        if (mag >= 0.55) {
+          const goUp = (idx + offset) % 2 === 0;
+          const halfM = Math.round(mag * 0.5 * 100) / 100;
+          applyElevationShift(
+            goUp ? halfM : -halfM,
+            goUp ? -halfM : halfM,
+            isDeepCanyon ? 'deepValley' : goUp ? 'uphill' : 'downhill'
+          );
+          if (clearanceZone) {
+            clearanceZone.y = effectiveWaterLevel;
+          }
+        }
+      }
+    }
+
+    // For deepValley, add a dramatic waterfall backdrop and ensure deep canyon floor visual contrast
+    if (isDeepCanyon && !landmarks.some((l) => l.kind === 'waterfall')) {
       landmarks.push({ kind: 'waterfall', side: 'center', offsetX: 0, offsetY: -1.4, scale: 1.1 });
+    }
+
+    // Generate creative, unusual bonus stars (high apexes, canyon bottoms, behind climbs,
+    // between elevation tiers, near hydraulic platforms) across ~70% of all levels!
+    const leftBaseY = elevation?.leftY ?? 0;
+    const rightBaseY = elevation?.rightY ?? 0;
+    const wantStars =
+      specialPick === 'stars' ||
+      isHydraulic ||
+      isElevArchetype ||
+      isDeepCanyon ||
+      levelNum === 100 ||
+      (chapter >= 2 && idx % 3 !== 1);
+    if (wantStars) {
+      const starCount =
+        levelNum === 100
+          ? 3
+          : specialPick === 'stars'
+            ? span >= 16
+              ? 3
+              : 2
+            : chapter >= 7 || isDeepCanyon
+              ? 2
+              : 1 + (offset % 2);
+      bonusStars = generateCreativeBonusStars({
+        halfSpan,
+        leftY: leftBaseY,
+        rightY: rightBaseY,
+        waterLevel: waterConfig ? Math.min(effectiveWaterLevel, waterConfig.targetLevel) : effectiveWaterLevel,
+        towerTopY: towerTopY + Math.min(leftBaseY, rightBaseY),
+        chapter,
+        seed: levelNum * 17 + chapter * 7,
+        count: starCount,
+        isHydraulic,
+        archetype: arch,
+      });
     }
 
     // For hydraulic bridges, preserve the full working hydraulic assembly in starterBlueprint so players
@@ -2057,8 +2184,6 @@ export function generateExtraLevels(): LevelDef[] {
     }
 
     // Explicitly populate vehicle startY & goalY from real terrain segments
-    const leftBaseY = elevation?.leftY ?? 0;
-    const rightBaseY = elevation?.rightY ?? 0;
     for (const v of vehicles) {
       v.startY = sampleTerrainY(terrainSegments, v.startX, leftBaseY);
       v.goalY = sampleTerrainY(terrainSegments, v.goalX, rightBaseY);
@@ -2068,41 +2193,60 @@ export function generateExtraLevels(): LevelDef[] {
     const finalSolutionCost = calculateBridgeCost(solution);
     const finalBudget = Math.max(budget, Math.ceil((finalSolutionCost * headroom) / 100) * 100);
 
-    const levelTrees = buildTrees(halfSpan, rng).map((t) =>
-      elevation && t.x >= halfSpan ? { ...t, y: elevation.rightY } : t
-    );
+    // Position BOTH left & right trees accurately on their true elevated cliff surfaces
+    const levelTrees = buildTrees(halfSpan, rng).map((t) => {
+      if (t.x <= -halfSpan) return { ...t, y: leftBaseY };
+      if (t.x >= halfSpan) return { ...t, y: rightBaseY };
+      return t;
+    });
 
     if (elevation) {
       const rLm = landmarks.find((l) => l.side === 'right');
       if (rLm && (rLm.offsetX ?? 0) < 2.2) rLm.offsetX = 2.6;
     }
 
-    levels.push({
-      id: `level_${levelNum}`,
-      index: idx,
-      levelNumber: levelNum,
-      season,
-      name: EXTRA_NAMES[idx - 6] ?? `Bauabschnitt ${levelNum}`,
-      subtitle: `${span} m · ${totalTons} t · ${mountTag || archLabel} · ${specialTag}`,
-      archetype: arch,
-      difficulty: Math.min(10, chapter + 1),
-      taskDescription: hint,
-      budget: finalBudget,
-      availableMaterials,
-      waterLevel,
+    // Expand bounds & buildBounds dynamically so every elevation peak, deep canyon,
+    // tower top, AND bonus star fits comfortably inside the buildable & visible area!
+    const expanded = expandBoundsForLevel({
       bounds: {
         minX: -(halfSpan + 6.8),
         maxX: halfSpan + 6.8,
-        minY: Math.min(-6.0, minY - (elevation && elevation.rightY < 0 ? 1.5 : 0)),
-        maxY: waterLevel + 2.0,
+        minY: Math.min(-6.0, minY - (Math.min(leftBaseY, rightBaseY) < 0 ? 1.5 : 0)),
+        maxY: effectiveWaterLevel + 2.0,
       },
       buildBounds: {
         minX: -(halfSpan + 3.4),
         maxX: halfSpan + 3.4,
         minY: Math.min(-5.6, minY + 0.3),
-        maxY: Math.max(4.4, waterLevel - 0.3),
+        maxY: Math.max(4.4, effectiveWaterLevel - 0.3),
       },
+      anchors,
+      bonusStars,
+      leftY: leftBaseY,
+      rightY: rightBaseY,
+      waterLevel: effectiveWaterLevel,
+    });
+
+    const elevDelta = Math.abs(rightBaseY - leftBaseY);
+    const elevTag = elevDelta >= 1.2 ? ` · ΔH ${elevDelta.toFixed(1).replace('.', ',')} m` : '';
+
+    const draftLevel: LevelDef = {
+      id: `level_${levelNum}`,
+      index: idx,
+      levelNumber: levelNum,
+      season,
+      name: EXTRA_NAMES[idx - 6] ?? `Bauabschnitt ${levelNum}`,
+      subtitle: `${span} m · ${totalTons} t${elevTag} · ${mountTag || archLabel} · ${specialTag}`,
+      archetype: arch,
+      difficulty: Math.min(10, chapter + 1),
+      taskDescription: hint,
+      budget: finalBudget,
+      availableMaterials,
+      waterLevel: effectiveWaterLevel,
+      bounds: expanded.bounds,
+      buildBounds: expanded.buildBounds,
       goalX,
+      goalY: rightBaseY,
       cliffs,
       terrainSegments,
       anchors,
@@ -2126,7 +2270,12 @@ export function generateExtraLevels(): LevelDef[] {
       pivots: hydraulicResult?.pivots,
       movableDecks: hydraulicResult?.movableDecks,
       waterConfig,
-    });
+    };
+
+    // Apply structured dynamic difficulty tier while respecting smooth progression
+    const metrics = computeLevelDifficultyMetrics(draftLevel);
+    draftLevel.difficulty = Math.max(1, Math.min(10, Math.round(metrics.tier * 0.6 + (chapter + 1) * 0.4)));
+    levels.push(draftLevel);
   }
 
   return levels;

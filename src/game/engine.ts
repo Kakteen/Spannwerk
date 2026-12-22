@@ -1,4 +1,5 @@
 import { sound } from './audio';
+import { computeCameraFit } from './difficulty';
 import {
   getLevelByIndex,
   HYDRAULIC_LEVEL_BASE_INDEX,
@@ -486,13 +487,20 @@ export class BridgeGameEngine {
 
   public fitCamera() {
     const lvl = this.level;
-    const spanW = Math.max(1, lvl.bounds.maxX - lvl.bounds.minX);
-    const widthFit = this.width > 120 ? (this.width * 0.9) / (spanW + 4) : this.fixedZoom;
-    const fitZ = spanW > 30 ? Math.min(this.fixedZoom, Math.max(24, widthFit)) : this.fixedZoom;
-    this.baseFitZoom = fitZ;
-    this.camera.zoom = fitZ;
-    this.camera.cx = (lvl.bounds.minX + lvl.bounds.maxX) * 0.5;
-    this.camera.cy = (lvl.bounds.minY + lvl.bounds.maxY) * 0.5 + (this.screen === 'title' ? -0.8 : 0.15);
+    const fit = computeCameraFit({
+      bounds: lvl.bounds,
+      bonusStars: lvl.bonusStars,
+      elevation: lvl.elevation,
+      viewportWidth: this.width,
+      viewportHeight: this.height,
+      minZoom: this.minZoom,
+      maxZoom: this.fixedZoom,
+      isTitle: this.screen === 'title',
+    });
+    this.baseFitZoom = fit.zoom;
+    this.camera.zoom = fit.zoom;
+    this.camera.cx = fit.cx;
+    this.camera.cy = fit.cy;
     this.userAdjustedCamera = false;
     this.emitHud(true);
   }

@@ -1,3 +1,4 @@
+import { expandBoundsForLevel } from './difficulty';
 import {
   buildBasculeBridge,
   buildDoubleLiftBridge,
@@ -9,6 +10,7 @@ import { sampleTerrainY } from './physics';
 import { calculateBridgeCost } from './rules';
 import {
   BlueprintData,
+  BonusStar,
   CliffPolygon,
   HydraulicActuatorDef,
   LevelDef,
@@ -321,18 +323,18 @@ function buildCustomRampLevel(params: {
     keelIds.push(kid);
   }
 
-  // Lightweight Warren upper truss + strong steel lower keel
+  // Rigid Warren upper truss + steel lower keel (steel diagonals handle heavy cantilevered SUV lifting forces)
   for (let i = 0; i < panels; i++) {
     pushMem(deckIds[i], deckIds[i + 1], 'road', { movable: true });
     pushMem(topIds[i], topIds[i + 1], 'steel', { movable: true });
-    pushMem(deckIds[i], topIds[i], 'wood', { movable: true });
+    pushMem(deckIds[i], topIds[i], 'steel', { movable: true });
     if (i < panels / 2) {
-      pushMem(topIds[i], deckIds[i + 1], 'wood', { movable: true });
+      pushMem(topIds[i], deckIds[i + 1], 'steel', { movable: true });
     } else {
-      pushMem(deckIds[i], topIds[i + 1], 'wood', { movable: true });
+      pushMem(deckIds[i], topIds[i + 1], 'steel', { movable: true });
     }
   }
-  pushMem(deckIds[panels], topIds[panels], 'wood', { movable: true });
+  pushMem(deckIds[panels], topIds[panels], 'steel', { movable: true });
 
   if (keelIds.length > 0) {
     pushMem(deckIds[0], keelIds[0], 'steel', { movable: true });
@@ -341,7 +343,7 @@ function buildCustomRampLevel(params: {
     }
     pushMem(keelIds[keelIds.length - 1], deckIds[panels], 'steel', { movable: true });
     for (let i = 0; i < keelIds.length; i++) {
-      pushMem(deckIds[i + 1], keelIds[i], 'wood', { movable: true });
+      pushMem(deckIds[i + 1], keelIds[i], 'steel', { movable: true });
     }
   }
 
@@ -589,11 +591,11 @@ const hyd3 = buildCustomRampLevel({
   rightY: -1.2,
   rampStartY: 0.4,
   pivotX: -6,
-  tipX: 6,
+  tipX: 5.88,
   tipStartDrop: 2.2,
-  cylinderAnchorX: 5.5,
+  cylinderAnchorX: 5.4,
   cylinderAnchorY: 3.4,
-  cylinderMaxForce: 145000,
+  cylinderMaxForce: 155000,
   duration: 2.2,
   startTime: 0.15,
   waterLevel: 6.2,
@@ -922,9 +924,9 @@ const hyd7 = buildCustomRampLevel({
   rightY: -1.0,
   rampStartY: 0.8,
   pivotX: -5,
-  tipX: 5,
+  tipX: 4.88,
   tipStartDrop: 2.0,
-  cylinderAnchorX: 4.5,
+  cylinderAnchorX: 4.4,
   cylinderAnchorY: 3.4,
   cylinderMaxForce: 165000,
   duration: 2.0,
@@ -1075,15 +1077,15 @@ function buildMultiTierLevel(): LevelDef {
     for (let i = 0; i < panels; i++) {
       pushMem(deckIds[i], deckIds[i + 1], 'road');
       pushMem(topIds[i], topIds[i + 1], 'steel');
-      pushMem(deckIds[i], topIds[i], 'wood');
-      if (i < panels / 2) pushMem(topIds[i], deckIds[i + 1], 'wood');
-      else pushMem(deckIds[i], topIds[i + 1], 'wood');
+      pushMem(deckIds[i], topIds[i], 'steel');
+      if (i < panels / 2) pushMem(topIds[i], deckIds[i + 1], 'steel');
+      else pushMem(deckIds[i], topIds[i + 1], 'steel');
     }
-    pushMem(deckIds[panels], topIds[panels], 'wood');
+    pushMem(deckIds[panels], topIds[panels], 'steel');
     pushMem(deckIds[0], keelIds[0], 'steel');
     for (let i = 0; i < keelIds.length - 1; i++) pushMem(keelIds[i], keelIds[i + 1], 'steel');
     pushMem(keelIds[keelIds.length - 1], deckIds[panels], 'steel');
-    for (let i = 0; i < keelIds.length; i++) pushMem(deckIds[i + 1], keelIds[i], 'wood');
+    for (let i = 0; i < keelIds.length; i++) pushMem(deckIds[i + 1], keelIds[i], 'steel');
     const tipId = deckIds[panels];
     const tipN = nodes.find((n) => n.id === tipId)!;
     const sLen = Math.hypot(tipN.x - ax, tipN.y - ay);
@@ -1105,8 +1107,8 @@ function buildMultiTierLevel(): LevelDef {
     });
   };
 
-  buildSpan('r1', leftX, leftY, midL, midY, 1.4, 'a_c1', -1.8, 3.4, 'a_p1', 0.15);
-  buildSpan('r2', midR, midY, rightX, rightY, 1.5, 'a_c2', 7.2, 2.6, 'a_p2', 0.25);
+  buildSpan('r1', leftX, leftY, midL - 0.12, midY, 1.4, 'a_c1', -1.8, 3.4, 'a_p1', 0.15);
+  buildSpan('r2', midR, midY, rightX - 0.12, rightY, 1.5, 'a_c2', 7.2, 2.6, 'a_p2', 0.25);
 
   const terrainSegments: TerrainSegment[] = [
     { x1: -26, y1: leftY, x2: leftX, y2: leftY, driveable: true },
@@ -1309,6 +1311,72 @@ const hyd10: LevelDef = {
   archetype: 'Hydraulik-Finale',
 };
 
+const HYDRAULIC_BONUS_STARS: Record<string, BonusStar[]> = {
+  hyd_1: [
+    { x: 0, y: -2.5, label: 'Hubplattform' },
+    { x: 3.5, y: 2.5, label: 'Unterdeck' },
+  ],
+  hyd_2: [
+    { x: 0, y: -3.5, label: 'Klappenspitze' },
+    { x: -3.0, y: 3.0, label: 'Schluchtgrund' },
+  ],
+  hyd_3: [
+    { x: 0, y: 3.0, label: 'Schluchtgrund' },
+    { x: 4.5, y: -3.5, label: 'Gipfel' },
+  ],
+  hyd_4: [
+    { x: 0, y: -3.5, label: 'Oberetage' },
+    { x: 0, y: 0.5, label: 'Hubschacht' },
+  ],
+  hyd_5: [
+    { x: 0, y: -3.5, label: 'Zwischenhub' },
+    { x: 4.0, y: 3.0, label: 'Tiefe' },
+  ],
+  hyd_6: [
+    { x: -2.5, y: -3.5, label: 'Hochpunkt' },
+    { x: 2.5, y: 3.0, label: 'Unterebene' },
+  ],
+  hyd_7: [
+    { x: 4.0, y: -3.5, label: 'Steilrampe' },
+    { x: -2.0, y: 3.0, label: 'Schluchtgrund' },
+  ],
+  hyd_8: [
+    { x: 0, y: -3.5, label: 'Schwenkbogen' },
+    { x: 3.5, y: 2.2, label: 'Schwenkbecken' },
+  ],
+  hyd_9: [
+    { x: -4.0, y: 2.5, label: 'Unterebene' },
+    { x: 0, y: -1.5, label: 'Mittelstufe' },
+    { x: 4.5, y: -4.5, label: 'Oberdeck' },
+  ],
+  hyd_10: [
+    { x: -4.0, y: -3.5, label: 'Hochpunkt' },
+    { x: 0, y: 2.0, label: 'Schleusenrand' },
+    { x: 4.5, y: -4.0, label: 'Sturmgipfel' },
+  ],
+};
+
+function enrichHydraulicLevel(lvl: LevelDef): LevelDef {
+  const bonusStars = HYDRAULIC_BONUS_STARS[lvl.id] ?? lvl.bonusStars;
+  const leftY = lvl.elevation?.leftY ?? 0;
+  const rightY = lvl.elevation?.rightY ?? 0;
+  const expanded = expandBoundsForLevel({
+    bounds: lvl.bounds,
+    buildBounds: lvl.buildBounds,
+    anchors: lvl.anchors,
+    bonusStars,
+    leftY,
+    rightY,
+    waterLevel: lvl.waterLevel,
+  });
+  return {
+    ...lvl,
+    bonusStars,
+    bounds: expanded.bounds,
+    buildBounds: expanded.buildBounds,
+  };
+}
+
 export const HYDRAULIC_LEVELS: LevelDef[] = [
   hyd1,
   hyd2,
@@ -1320,6 +1388,6 @@ export const HYDRAULIC_LEVELS: LevelDef[] = [
   hyd8,
   hyd9,
   hyd10,
-];
+].map(enrichHydraulicLevel);
 
 deepFreeze(HYDRAULIC_LEVELS);

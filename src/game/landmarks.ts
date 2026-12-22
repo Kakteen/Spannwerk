@@ -1114,34 +1114,58 @@ export function drawBonusStars(
   sim: SimState | null,
   time: number
 ): void {
-  const stars = sim ? sim.bonusStars : (level.bonusStars ?? []).map((s) => ({ ...s, collected: false }));
+  const levelStars = level.bonusStars ?? [];
+  const stars = sim
+    ? sim.bonusStars.map((s, idx) => ({ ...s, label: levelStars[idx]?.label }))
+    : levelStars.map((s) => ({ ...s, collected: false }));
   if (stars.length === 0) return;
+
+  const leftY = level.elevation?.leftY ?? 0;
+  const rightY = level.elevation?.rightY ?? 0;
+  const spanX = Math.max(1, level.bounds.maxX - level.bounds.minX);
 
   for (let i = 0; i < stars.length; i++) {
     const st = stars[i];
     if (st.collected) continue;
+    const tRoad = Math.max(0, Math.min(1, (st.x - level.bounds.minX) / spanX));
+    const roadY = leftY + (rightY - leftY) * tRoad;
+    const isOffRoad = Math.abs(st.y - roadY) >= 1.65;
     const bob = Math.sin(time * 3.2 + i * 1.4) * 0.14;
     const pulse = 1 + Math.sin(time * 4.5 + i) * 0.08;
+
     ctx.save();
     ctx.translate(st.x, st.y + bob);
+
+    // Subtle expanding radar ring for far-above or deep-canyon bonus stars
+    if (isOffRoad) {
+      const ringPhase = (time * 0.75 + i * 0.37) % 1;
+      const ringR = 0.42 + ringPhase * 0.65;
+      ctx.strokeStyle = `rgba(250, 204, 21, ${(1 - ringPhase) * 0.52})`;
+      ctx.lineWidth = 0.04;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.save();
     ctx.scale(pulse, pulse);
 
     // Glow halo
-    const glow = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 0.62);
-    glow.addColorStop(0, 'rgba(253, 224, 71, 0.65)');
+    const glow = ctx.createRadialGradient(0, 0, 0.05, 0, 0, isOffRoad ? 0.78 : 0.62);
+    glow.addColorStop(0, isOffRoad ? 'rgba(253, 224, 71, 0.82)' : 'rgba(253, 224, 71, 0.65)');
     glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, 0, 0.62, 0, Math.PI * 2);
+    ctx.arc(0, 0, isOffRoad ? 0.78 : 0.62, 0, Math.PI * 2);
     ctx.fill();
 
     // 5-point star polygon
     ctx.fillStyle = '#facc15';
-    ctx.strokeStyle = '#a16207';
-    ctx.lineWidth = 0.045;
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 0.05;
     ctx.beginPath();
     for (let p = 0; p < 10; p++) {
-      const r = p % 2 === 0 ? 0.34 : 0.15;
+      const r = p % 2 === 0 ? 0.36 : 0.16;
       const a = -Math.PI * 0.5 + (p * Math.PI) / 5;
       if (p === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
       else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
@@ -1149,6 +1173,23 @@ export function drawBonusStars(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
+
+    // Crisp compact elevation tag for creative off-path stars
+    if (st.label && isOffRoad) {
+      ctx.font = '700 0.28px "DM Sans", sans-serif';
+      const labelW = ctx.measureText(st.label).width + 0.26;
+      const tagY = st.y < roadY ? -0.68 : 0.68;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.74)';
+      ctx.beginPath();
+      ctx.roundRect(-labelW * 0.5, tagY - 0.18, labelW, 0.34, 0.12);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(st.label, 0, tagY);
+    }
+
     ctx.restore();
   }
 }
