@@ -4,6 +4,8 @@ import { LevelProgress } from './types';
 export const TOTAL_LOBBY_LEVELS = 100;
 export const LEVEL_SPACING = 6.4; // meters along road Z axis per level
 export const ROAD_START_Z = 6;
+export const SECRET_ROAD_START_Z = 148;
+export const SECRET_STATION_Z = 112;
 export const ROAD_END_Z = -((TOTAL_LOBBY_LEVELS - 1) * LEVEL_SPACING) - 24;
 export const ROAD_HALF_WIDTH = 2.3;
 
@@ -254,10 +256,54 @@ export const LEVEL_STATIONS: LevelStation[] = (() => {
   return stations;
 })();
 
+export const SECRET_STATION: LevelStation = (() => {
+  const roadZ = SECRET_STATION_Z;
+  const roadX = roadCenterX(roadZ);
+  const roadY = roadHeightY(roadZ);
+  const slope = roadSlopeX(roadZ);
+  const len = Math.hypot(slope, -1);
+  const tangentX = slope / len;
+  const tangentZ = -1 / len;
+  const normX = -tangentZ;
+  const normZ = tangentX;
+  const side: -1 | 1 = -1;
+  const padOffset = 5.4;
+  const padX = roadX + normX * side * padOffset;
+  const padZ = roadZ + normZ * side * padOffset;
+  const padY = roadY;
+  const signX = padX + normX * side * 0.35;
+  const signZ = padZ + normZ * side * 0.35;
+  const signY = padY;
+  const signYaw = 0.24;
+
+  return {
+    index: -1,
+    levelId: 'level_minus_1',
+    levelNumber: -1,
+    chapterIndex: -1,
+    chapterName: 'Geheim · Abgrund',
+    roadX,
+    roadY,
+    roadZ,
+    tangentX,
+    tangentZ,
+    side,
+    padX,
+    padY,
+    padZ,
+    signX,
+    signY,
+    signZ,
+    signYaw,
+    onBridge: false,
+  };
+})();
+
 export function isLevelUnlocked(
   index: number,
   progress: Record<string, LevelProgress>
 ): boolean {
+  if (index === -1) return true;
   if (index <= 0) return true;
   if (index >= TOTAL_LOBBY_LEVELS) return false;
   const prevId = `level_${index}`;

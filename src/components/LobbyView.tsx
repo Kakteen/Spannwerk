@@ -12,9 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import { LEVEL_CHAPTERS } from '../game/levelGenerator';
-import { LEVELS } from '../game/levels';
+import { LEVELS, SECRET_LEVEL, SECRET_LEVEL_INDEX } from '../game/levels';
 import {
   LEVEL_STATIONS,
+  SECRET_STATION,
   getHighestUnlockedIndex,
   isLevelUnlocked,
 } from '../game/lobbyLayout';
@@ -48,6 +49,7 @@ export function LobbyView({
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [approxLevel, setApproxLevel] = useState<number>(() => {
+    if (initialFocusIndex === SECRET_LEVEL_INDEX) return 1;
     const idx =
       typeof initialFocusIndex === 'number'
         ? initialFocusIndex
@@ -139,8 +141,19 @@ export function LobbyView({
     setApproxLevel(chapterIndex * 10 + 1);
   };
 
-  const selectedLevel = selectedIndex != null ? LEVELS[selectedIndex] : null;
-  const selectedStation = selectedIndex != null ? LEVEL_STATIONS[selectedIndex] : null;
+  const isSecretSelected = selectedIndex === SECRET_LEVEL_INDEX;
+  const selectedLevel =
+    selectedIndex != null
+      ? isSecretSelected
+        ? SECRET_LEVEL
+        : LEVELS[selectedIndex]
+      : null;
+  const selectedStation =
+    selectedIndex != null
+      ? isSecretSelected
+        ? SECRET_STATION
+        : LEVEL_STATIONS[selectedIndex]
+      : null;
   const selectedUnlocked =
     selectedIndex != null ? isLevelUnlocked(selectedIndex, progress) : false;
   const selectedProgress = selectedLevel ? progress[selectedLevel.id] : undefined;
@@ -275,19 +288,31 @@ export function LobbyView({
                 role="dialog"
                 aria-label={`Vorschau Level ${selectedStation.levelNumber}`}
                 data-testid="lobby-preview-card"
-                className="hud-panel pointer-events-auto w-full max-w-xs sm:max-w-sm rounded-xl p-5 text-[#142d42] shadow-[0_18px_40px_rgba(12,32,50,0.28)]"
+                className={`pointer-events-auto w-full max-w-xs sm:max-w-sm rounded-xl p-5 shadow-[0_18px_40px_rgba(12,32,50,0.34)] ${
+                  isSecretSelected
+                    ? 'bg-[#17111c]/95 border border-[#dc2626]/60 text-[#fef2f2] backdrop-blur-md'
+                    : 'hud-panel text-[#142d42]'
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#52697e]">
-                      <span>Level {selectedStation.levelNumber}</span>
+                    <div
+                      className={`flex items-center gap-1.5 text-xs font-semibold ${
+                        isSecretSelected ? 'text-[#f87171]' : 'text-[#52697e]'
+                      }`}
+                    >
+                      <span>{isSecretSelected ? 'Geheim · Level -1' : `Level ${selectedStation.levelNumber}`}</span>
                       <span>·</span>
                       <span>{selectedStation.chapterName}</span>
                     </div>
                     <h2 className="font-display text-2xl font-bold leading-tight mt-0.5">
                       {selectedLevel.name}
                     </h2>
-                    <div className="text-xs font-medium text-[#b45309] mt-0.5">
+                    <div
+                      className={`text-xs font-medium mt-0.5 ${
+                        isSecretSelected ? 'text-[#fca5a5]' : 'text-[#b45309]'
+                      }`}
+                    >
                       {selectedLevel.subtitle}
                     </div>
                   </div>
@@ -295,25 +320,52 @@ export function LobbyView({
                     type="button"
                     onClick={handleCloseCard}
                     aria-label="Vorschau schließen"
-                    className="hud-btn cursor-pointer p-1.5 rounded-lg text-[#5c7388] hover:bg-[#1e3a52]/8"
+                    className={`hud-btn cursor-pointer p-1.5 rounded-lg ${
+                      isSecretSelected
+                        ? 'text-[#fca5a5] hover:bg-white/10'
+                        : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
+                    }`}
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
                 {/* Status row */}
-                <div className="flex items-center justify-between mt-3.5 py-3 border-y border-[#1e3a52]/12">
-                  <div className="flex items-center gap-3 text-xs text-[#496278]">
+                <div
+                  className={`flex items-center justify-between mt-3.5 py-3 border-y ${
+                    isSecretSelected ? 'border-[#dc2626]/30' : 'border-[#1e3a52]/12'
+                  }`}
+                >
+                  <div
+                    className={`flex items-center gap-3 text-xs ${
+                      isSecretSelected ? 'text-[#e5e7eb]' : 'text-[#496278]'
+                    }`}
+                  >
                     <div>
-                      <div className="text-[11px] text-[#647b90]">Budget</div>
-                      <div className="font-mono text-sm font-semibold text-[#142d42] tabular-nums">
+                      <div className={`text-[11px] ${isSecretSelected ? 'text-[#fca5a5]/80' : 'text-[#647b90]'}`}>
+                        Budget
+                      </div>
+                      <div
+                        className={`font-mono text-sm font-semibold tabular-nums ${
+                          isSecretSelected ? 'text-white' : 'text-[#142d42]'
+                        }`}
+                      >
                         {formatCurrency(selectedLevel.budget)}
                       </div>
                     </div>
-                    <div className="h-6 w-px bg-[#1e3a52]/12" aria-hidden="true" />
+                    <div
+                      className={`h-6 w-px ${isSecretSelected ? 'bg-[#dc2626]/30' : 'bg-[#1e3a52]/12'}`}
+                      aria-hidden="true"
+                    />
                     <div>
-                      <div className="text-[11px] text-[#647b90]">Fahrzeuge</div>
-                      <div className="font-mono text-sm font-semibold text-[#142d42] tabular-nums">
+                      <div className={`text-[11px] ${isSecretSelected ? 'text-[#fca5a5]/80' : 'text-[#647b90]'}`}>
+                        Fahrzeuge
+                      </div>
+                      <div
+                        className={`font-mono text-sm font-semibold tabular-nums ${
+                          isSecretSelected ? 'text-white' : 'text-[#142d42]'
+                        }`}
+                      >
                         {selectedLevel.vehicles.length}
                       </div>
                     </div>
@@ -323,7 +375,7 @@ export function LobbyView({
                     <div className="flex flex-col items-end">
                       <div className="flex items-center gap-1 text-xs font-semibold text-[#1c8e5a]">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Geschafft</span>
+                        <span>{isSecretSelected ? 'Bezwungen' : 'Geschafft'}</span>
                       </div>
                       <div className="flex items-center gap-0.5 mt-0.5">
                         {[1, 2, 3].map((s) => (
@@ -332,14 +384,18 @@ export function LobbyView({
                             className={`w-3.5 h-3.5 ${
                               selectedProgress.stars >= s
                                 ? 'fill-[#f2a900] text-[#c78600]'
-                                : 'text-[#1e3a52]/20'
+                                : isSecretSelected
+                                  ? 'text-white/20'
+                                  : 'text-[#1e3a52]/20'
                             }`}
                           />
                         ))}
                       </div>
                     </div>
                   ) : selectedUnlocked ? (
-                    <span className="text-xs font-semibold text-[#c94530]">Bereit</span>
+                    <span className={`text-xs font-semibold ${isSecretSelected ? 'text-[#ef4444]' : 'text-[#c94530]'}`}>
+                      {isSecretSelected ? 'Extrem' : 'Bereit'}
+                    </span>
                   ) : (
                     <div className="flex items-center gap-1 text-xs font-semibold text-[#64748b]">
                       <Lock className="w-3.5 h-3.5" />
@@ -353,10 +409,18 @@ export function LobbyView({
                     type="button"
                     data-testid="lobby-play-level"
                     onClick={() => onPlayLevel(selectedIndex)}
-                    className="hud-btn w-full cursor-pointer mt-4 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#e0533c] hover:bg-[#c8432e] text-white font-semibold text-sm shadow-[0_6px_16px_rgba(224,83,60,0.3)]"
+                    className={`hud-btn w-full cursor-pointer mt-4 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-white font-semibold text-sm ${
+                      isSecretSelected
+                        ? 'bg-[#dc2626] hover:bg-[#b91c1c] shadow-[0_6px_18px_rgba(220,38,38,0.45)]'
+                        : 'bg-[#e0533c] hover:bg-[#c8432e] shadow-[0_6px_16px_rgba(224,83,60,0.3)]'
+                    }`}
                   >
                     <Play className="w-4 h-4 fill-current" />
-                    {selectedProgress?.completed ? 'Nochmal spielen' : 'Spielen'}
+                    {selectedProgress?.completed
+                      ? 'Nochmal spielen'
+                      : isSecretSelected
+                        ? 'Herausforderung starten'
+                        : 'Spielen'}
                   </button>
                 ) : (
                   <div className="mt-4">

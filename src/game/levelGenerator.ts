@@ -584,8 +584,173 @@ function pickVehicleTypes(chapter: number, offset: number, arch: Archetype): Veh
   return offset < 8 ? ['car'] : ['car', 'suv'];
 }
 
+type CliffProfile = 'sheer' | 'stepped' | 'overhang' | 'sloped' | 'mixed';
+const CLIFF_PROFILES: CliffProfile[] = ['sheer', 'stepped', 'overhang', 'sloped', 'mixed'];
+
+type StarterPattern =
+  | 'ruinAbutments'
+  | 'brokenCenter'
+  | 'leftCantilever'
+  | 'rightCantilever'
+  | 'archStub'
+  | 'cableHarp'
+  | 'pierStruts'
+  | 'zigzagTower'
+  | 'empty';
+
+const STARTER_PATTERNS: StarterPattern[] = [
+  'leftCantilever',
+  'ruinAbutments',
+  'brokenCenter',
+  'rightCantilever',
+  'archStub',
+  'pierStruts',
+  'cableHarp',
+  'zigzagTower',
+  'empty',
+];
+
+function buildCliffSidePoints(
+  side: 'left' | 'right',
+  outerX: number,
+  edgeX: number,
+  anchorBottomY: number,
+  waterLevel: number,
+  profile: CliffProfile
+): Array<{ x: number; y: number }> {
+  const dir = side === 'left' ? -1 : 1;
+  const effProfile: CliffProfile =
+    profile === 'mixed' ? (side === 'left' ? 'stepped' : 'overhang') : profile;
+  const deepY = 13;
+  const midY = Math.max(anchorBottomY + 0.8, waterLevel + 1.4);
+
+  let facePts: Array<{ x: number; y: number }>;
+  if (effProfile === 'sheer') {
+    facePts = [
+      { x: edgeX, y: anchorBottomY },
+      { x: edgeX + dir * 0.25, y: waterLevel + 1.8 },
+      { x: edgeX + dir * 0.55, y: deepY },
+    ];
+  } else if (effProfile === 'stepped') {
+    facePts = [
+      { x: edgeX, y: anchorBottomY },
+      { x: edgeX + dir * 1.1, y: anchorBottomY + 0.35 },
+      { x: edgeX + dir * 1.45, y: midY },
+      { x: edgeX + dir * 2.6, y: midY + 0.35 },
+      { x: edgeX + dir * 3.1, y: deepY },
+    ];
+  } else if (effProfile === 'overhang') {
+    facePts = [
+      { x: edgeX, y: anchorBottomY },
+      { x: edgeX + dir * 2.2, y: anchorBottomY + 1.1 },
+      { x: edgeX + dir * 2.6, y: midY + 0.9 },
+      { x: edgeX + dir * 1.8, y: deepY },
+    ];
+  } else {
+    // sloped
+    facePts = [
+      { x: edgeX, y: anchorBottomY },
+      { x: edgeX + dir * 1.7, y: waterLevel + 0.9 },
+      { x: edgeX + dir * 3.4, y: waterLevel + 2.8 },
+      { x: edgeX + dir * 4.2, y: deepY },
+    ];
+  }
+
+  if (side === 'left') {
+    return [{ x: outerX, y: 0 }, { x: edgeX, y: 0 }, ...facePts, { x: outerX, y: deepY }];
+  }
+  return [{ x: edgeX, y: 0 }, { x: outerX, y: 0 }, { x: outerX, y: deepY }, ...facePts.reverse()];
+}
+
+function extractStarterBlueprint(
+  pattern: StarterPattern,
+  solution: BlueprintData,
+  anchors: NodeData[],
+  halfSpan: number
+): BlueprintData | undefined {
+  if (pattern === 'empty') return undefined;
+  const nodeById = new Map(solution.nodes.map((n) => [n.id, n]));
+  const midX = (m: BlueprintData['members'][number]) => {
+    const a = nodeById.get(m.a);
+    const b = nodeById.get(m.b);
+    return a && b ? (a.x + b.x) * 0.5 : 0;
+  };
+  const touches = (m: BlueprintData['members'][number], pred: (x: number, y: number) => boolean) => {
+    const a = nodeById.get(m.a);
+    const b = nodeById.get(m.b);
+    return Boolean((a && pred(a.x, a.y)) || (b && pred(b.x, b.y)));
+  };
+  const both = (m: BlueprintData['members'][number], pred: (x: number, y: number) => boolean) => {
+    const a = nodeById.get(m.a);
+    const b = nodeById.get(m.b);
+    return Boolean(a && b && pred(a.x, a.y) && pred(b.x, b.y));
+  };
+
+  let picked: BlueprintData['members'] = [];
+  if (pattern === 'ruinAbutments') {
+    picked = solution.members.filter(
+      (m) =>
+        touches(m, (x, y) => Math.abs(Math.abs(x) - halfSpan) < 0.15 && y >= -0.1) &&
+        (m.material === 'road' || touches(m, (_x, y) => y > 0.5))
+    );
+  } else if (pattern === 'brokenCenter') {
+    picked = solution.members.filter(
+      (m) => m.material === 'road' && Math.abs(midX(m)) >= Math.max(2.0, halfSpan * 0.42)
+    );
+  } else if (pattern === 'leftCantilever') {
+    const cutoff = -halfSpan + Math.min(6.2, halfSpan * 0.68);
+    picked = solution.members.filter((m) => both(m, (x) => x <= cutoff + 0.15) && m.material !== 'cable');
+  } else if (pattern === 'rightCantilever') {
+    const cutoff = halfSpan - Math.min(6.2, halfSpan * 0.68);
+    picked = solution.members.filter((m) => both(m, (x) => x >= cutoff - 0.15) && m.material !== 'cable');
+  } else if (pattern === 'archStub') {
+    picked = solution.members.filter(
+      (m) =>
+        m.material !== 'road' &&
+        touches(m, (x, y) => y > 0.4 && Math.abs(Math.abs(x) - halfSpan) < 0.15)
+    );
+  } else if (pattern === 'cableHarp') {
+    const cables = solution.members.filter((m) => m.material === 'cable');
+    picked = cables.filter((_, i) => i % 2 === 0);
+  } else if (pattern === 'pierStruts') {
+    picked = solution.members.filter((m) =>
+      touches(m, (x, y) => Math.abs(x) < halfSpan - 0.5 && y > 0.5)
+    );
+  } else if (pattern === 'zigzagTower') {
+    const cutoff = -halfSpan + 4.1;
+    picked = solution.members.filter(
+      (m) => both(m, (x) => x <= cutoff) && (m.material === 'wood' || m.material === 'steel')
+    );
+  }
+
+  // Graceful fallback so every non-empty pattern still visually differentiates the opening canvas
+  if (picked.length === 0) {
+    picked = solution.members.filter(
+      (m) => m.material === 'road' && Math.abs(midX(m)) >= halfSpan - 2.1
+    );
+  }
+  if (picked.length === 0) return undefined;
+
+  // Keep locked count compact enough that the player still builds the majority of the bridge
+  const maxLocked = pattern === 'leftCantilever' || pattern === 'rightCantilever' ? 9 : 7;
+  const starterMembers = picked.slice(0, maxLocked).map((m) => ({ ...m, locked: true }));
+  const keptIds = new Set<string>(anchors.map((a) => a.id));
+  for (const sm of starterMembers) {
+    keptIds.add(sm.a);
+    keptIds.add(sm.b);
+  }
+  return {
+    nodes: solution.nodes.filter((n) => keptIds.has(n.id)).map((n) => ({ ...n })),
+    members: starterMembers,
+  };
+}
+
 export function generateExtraLevels(): LevelDef[] {
   const levels: LevelDef[] = [];
+  let prevCliffProfile: CliffProfile | null = null;
+  let prevSkyMood: SkyMood | null = 'golden'; // L6 is golden
+  let prevStarterPattern: StarterPattern | null = 'pierStruts'; // L6 has pier struts
+  let prevSpecialTag: string | null = 'Sturmböen'; // L6 has wind
 
   for (let idx = 6; idx < 100; idx++) {
     const levelNum = idx + 1;
@@ -631,7 +796,16 @@ export function generateExtraLevels(): LevelDef[] {
 
     const span = panels * 2;
     const halfSpan = span / 2;
-    const waterLevel = Number((4.8 + Math.min(1.6, chapter * 0.14 + (offset % 3) * 0.15)).toFixed(1));
+    const waterOffsets = [3.8, 4.4, 5.1, 5.7, 6.4, 4.7, 6.8, 4.1];
+    const waterLevel =
+      levelNum === 100
+        ? 6.2
+        : Number(
+            Math.max(
+              3.8,
+              Math.min(6.8, waterOffsets[(idx * 3 + chapter) % waterOffsets.length] + (chapter >= 7 ? 0.2 : 0))
+            ).toFixed(1)
+          );
     const cliffOuterX = Math.max(32, halfSpan + 24);
     const goalX = halfSpan + 3.2;
 
@@ -648,6 +822,13 @@ export function generateExtraLevels(): LevelDef[] {
     const leftWoodRockY = [1.0, 1.5, 1.8][(idx + offset) % 3];
     const rightWoodRockY = [1.0, 1.5, 1.8][(idx * 2 + 1) % 3];
 
+    // Varied cliff silhouette per level (guaranteed different from previous level)
+    let cliffProfile = CLIFF_PROFILES[(idx * 2 + chapter) % CLIFF_PROFILES.length];
+    if (cliffProfile === prevCliffProfile) {
+      cliffProfile = CLIFF_PROFILES[(CLIFF_PROFILES.indexOf(cliffProfile) + 1) % CLIFF_PROFILES.length];
+    }
+    prevCliffProfile = cliffProfile;
+
     const anchors: NodeData[] = [
       { id: 'a_left', x: -halfSpan, y: 0, fixed: true, anchorKind: 'road' },
       { id: 'a_right', x: halfSpan, y: 0, fixed: true, anchorKind: 'road' },
@@ -656,25 +837,25 @@ export function generateExtraLevels(): LevelDef[] {
     const cliffs: CliffPolygon[] = [
       {
         kind: 'left',
-        points: [
-          { x: -cliffOuterX, y: 0 },
-          { x: -halfSpan, y: 0 },
-          { x: -halfSpan, y: Math.max(2.8, leftRockY + 0.5) },
-          { x: -(halfSpan + 1.4), y: waterLevel + 2.2 },
-          { x: -(halfSpan + 2.0), y: 13 },
-          { x: -cliffOuterX, y: 13 },
-        ],
+        points: buildCliffSidePoints(
+          'left',
+          -cliffOuterX,
+          -halfSpan,
+          Math.max(2.8, leftRockY + 0.5),
+          waterLevel,
+          cliffProfile
+        ),
       },
       {
         kind: 'right',
-        points: [
-          { x: halfSpan, y: 0 },
-          { x: cliffOuterX, y: 0 },
-          { x: cliffOuterX, y: 13 },
-          { x: halfSpan + 2.0, y: 13 },
-          { x: halfSpan + 1.4, y: waterLevel + 2.2 },
-          { x: halfSpan, y: Math.max(2.8, rightRockY + 0.5) },
-        ],
+        points: buildCliffSidePoints(
+          'right',
+          cliffOuterX,
+          halfSpan,
+          Math.max(2.8, rightRockY + 0.5),
+          waterLevel,
+          cliffProfile
+        ),
       },
     ];
 
@@ -937,7 +1118,7 @@ export function generateExtraLevels(): LevelDef[] {
           height: heavyTrussH,
           chordMaterial: 'steel',
           webMaterial: 'steel',
-          xBrace: lateTier,
+          xBrace: true,
         }),
         { ax: tx, ay: towerTopY, bx: tx + side * bsDist, by: 0, material: 'cable' },
         { ax: oppX, ay: oppRockY, bx: oppX - side * 2, by: 0, material: 'steel' },
@@ -946,11 +1127,11 @@ export function generateExtraLevels(): LevelDef[] {
       if (midPierX !== null) {
         addPierBraces(midPierX, 2.5, 'steel');
       }
-      // Radiating stay cables starting at step=4 so road deck next to pylon never over-compresses
-      for (let step = 4; step <= span - 2; step += 2) {
+      // Radiating stay cables attach strictly to steel top chord (52 kN) so road deck (26 kN) stays safe under crosswind
+      for (let step = 2; step <= span - 2; step += 2) {
         const targetX = tx - side * step;
-        if (Math.hypot(targetX - tx, 0 - towerTopY) <= 8.4) {
-          specs.push({ ax: tx, ay: towerTopY, bx: targetX, by: 0, material: 'cable' });
+        if (Math.hypot(targetX - tx, -heavyTrussH - towerTopY) <= 8.4) {
+          specs.push({ ax: tx, ay: towerTopY, bx: targetX, by: -heavyTrussH, material: 'cable' });
         }
       }
       mountTag = towerOnRight ? `Pylon rechts (${Math.abs(towerTopY).toFixed(1)} m)` : `Pylon links (${Math.abs(towerTopY).toFixed(1)} m)`;
@@ -1173,12 +1354,15 @@ export function generateExtraLevels(): LevelDef[] {
       addTowerCliff(-halfSpan, tLY, 0, 0.45);
       addTowerCliff(halfSpan, tRY, 0, 0.45);
 
-      // Extra mid pier on huge late suspension spans (20m+) for zero-break truck convoys
+      // Extra twin-leg mid pier on huge late suspension spans (18m+) for zero-break heavy gravity truck convoys
       const addMid = span >= 18;
       const midX = deckXs[Math.floor(panels / 2)];
       if (addMid) {
-        anchors.push({ id: 'a_susp_mid', x: midX, y: 2.5, fixed: true, anchorKind: 'rock' });
-        addPierCliff(midX, 2.5, 0.6);
+        anchors.push(
+          { id: 'a_susp_mid_l', x: midX - 1, y: 2.5, fixed: true, anchorKind: 'rock' },
+          { id: 'a_susp_mid_r', x: midX + 1, y: 2.5, fixed: true, anchorKind: 'rock' }
+        );
+        addPierCliff(midX, 2.5, 1.45);
       }
 
       specs = [
@@ -1195,7 +1379,12 @@ export function generateExtraLevels(): LevelDef[] {
         { ax: halfSpan, ay: tRY, bx: halfSpan + bsR, by: 0, material: 'cable' },
       ];
       if (addMid) {
-        addPierBraces(midX, 2.5, 'steel');
+        specs.push(
+          { ax: midX - 1, ay: 2.5, bx: midX - 2, by: 0, material: 'steel' },
+          { ax: midX - 1, ay: 2.5, bx: midX, by: 0, material: 'steel' },
+          { ax: midX + 1, ay: 2.5, bx: midX, by: 0, material: 'steel' },
+          { ax: midX + 1, ay: 2.5, bx: midX + 2, by: 0, material: 'steel' }
+        );
       }
       for (let step = 2; step <= Math.min(8, halfSpan - 1); step += 2) {
         if (Math.hypot(step, -tLY) <= 8.4) {
@@ -1372,7 +1561,14 @@ export function generateExtraLevels(): LevelDef[] {
     // Pre-built Ruins, Ice, Heavy Gravity, Stars, Sky Moods, Mountain Seeds)
     // =====================================================================
     const mountainSeed = levelNum * 73 + chapter * 19 + 11;
-    const skyMood = SKY_MOODS[(levelNum + chapter * 2) % SKY_MOODS.length];
+    let skyMood = SKY_MOODS[(levelNum * 2 + chapter) % SKY_MOODS.length];
+    if (levelNum === 100) {
+      skyMood = 'storm';
+    } else if (skyMood === prevSkyMood) {
+      skyMood = SKY_MOODS[(SKY_MOODS.indexOf(skyMood) + 1) % SKY_MOODS.length];
+    }
+    prevSkyMood = skyMood;
+
     const waterList = WATER_DECORS[season];
     const waterDecor = waterList[(levelNum + offset) % waterList.length];
 
@@ -1398,11 +1594,33 @@ export function generateExtraLevels(): LevelDef[] {
       },
     ];
 
-    let specialPick = SPECIAL_ROTATION[(idx * 3 + Math.floor(idx / 5)) % SPECIAL_ROTATION.length];
-    const canSlope = ['truss', 'brace', 'woodChallenge', 'steelHeavy', 'convoy', 'highSpeed'].includes(arch) && !anchors.some((a) => Math.abs(a.x) < halfSpan - 0.1);
-    if (specialPick === 'slope' && !canSlope) specialPick = 'wind';
+    const hasInteriorPier = anchors.some((a) => Math.abs(a.x) < halfSpan - 0.1 && a.y > 0.4);
+    const hasTowerAnchor = anchors.some((a) => a.anchorKind === 'tower');
+    const canSlope = !hasInteriorPier && !hasTowerAnchor && arch !== 'throughTruss' && arch !== 'arch';
+
+    let specialPick = SPECIAL_ROTATION[(idx * 3 + Math.floor(idx / 4) + chapter) % SPECIAL_ROTATION.length];
+    if (specialPick === 'slope' && !canSlope) specialPick = 'stars';
     if (specialPick === 'ice' && season !== 'winter') specialPick = 'clearance';
-    if (levelNum === 100) specialPick = 'wind'; // Finale always has gale wind + heavy gravity!
+    if (levelNum === 100) specialPick = 'wind';
+
+    // Avoid repeating the exact same twist tag on consecutive levels
+    const tentativeTag =
+      specialPick === 'wind'
+        ? (levelNum % 2 === 0 ? 'Rückenwind' : 'Gegenwind')
+        : specialPick === 'clearance'
+          ? (season === 'winter' ? 'Fährpassage' : arch === 'steelHeavy' || chapter === 4 ? 'Frachtschiff' : offset % 3 === 0 ? 'Fährpassage' : 'Segelboot')
+          : specialPick === 'ruin'
+            ? 'Ruine'
+            : specialPick === 'slope'
+              ? (levelNum % 2 === 0 ? 'Steigung' : 'Gefälle')
+              : specialPick === 'gravity'
+                ? (chapter >= 5 ? 'Schwerfeld' : 'Aufwind')
+                : specialPick === 'ice'
+                  ? 'Eisglätte'
+                  : 'Sterne';
+    if (levelNum !== 100 && prevSpecialTag && tentativeTag.includes(prevSpecialTag)) {
+      specialPick = specialPick === 'stars' ? 'clearance' : specialPick === 'clearance' ? 'gravity' : 'stars';
+    }
 
     let wind: WindConfig | undefined;
     let clearanceZone: ClearanceZone | undefined;
@@ -1449,34 +1667,6 @@ export function generateExtraLevels(): LevelDef[] {
       specialBadge = { label: clearanceZone.label, kind: 'ship' };
       specialTag = clearanceZone.label;
     } else if (specialPick === 'ruin') {
-      const leftRoad = solution.members.find(
-        (m) => m.material === 'road' && (() => {
-          const a = solution.nodes.find((n) => n.id === m.a);
-          const b = solution.nodes.find((n) => n.id === m.b);
-          return a && b && (Math.abs(a.x + halfSpan) < 0.1 || Math.abs(b.x + halfSpan) < 0.1);
-        })()
-      );
-      const rightRoad = solution.members.find(
-        (m) => m.material === 'road' && (() => {
-          const a = solution.nodes.find((n) => n.id === m.a);
-          const b = solution.nodes.find((n) => n.id === m.b);
-          return a && b && (Math.abs(a.x - halfSpan) < 0.1 || Math.abs(b.x - halfSpan) < 0.1);
-        })()
-      );
-      const starterMembers = [leftRoad, rightRoad]
-        .filter((m): m is NonNullable<typeof m> => Boolean(m))
-        .map((m) => ({ ...m, locked: true }));
-      const keptIds = new Set<string>(anchors.map((a) => a.id));
-      for (const sm of starterMembers) {
-        keptIds.add(sm.a);
-        keptIds.add(sm.b);
-      }
-      if (starterMembers.length > 0) {
-        starterBlueprint = {
-          nodes: solution.nodes.filter((n) => keptIds.has(n.id)).map((n) => ({ ...n })),
-          members: starterMembers,
-        };
-      }
       specialBadge = { label: 'Ruine reparieren', kind: 'ruin' };
       specialTag = 'Ruine';
     } else if (specialPick === 'slope' && canSlope) {
@@ -1512,8 +1702,7 @@ export function generateExtraLevels(): LevelDef[] {
       specialTag = slopeDelta < 0 ? 'Steigung' : 'Gefälle';
     } else if (specialPick === 'gravity') {
       if (chapter >= 5) {
-        // Late chapters turn gravity UP for drastic difficulty!
-        gravityScale = Math.round((1.1 + (chapter - 5) * 0.03) * 100) / 100;
+        gravityScale = Math.round((1.08 + (chapter - 5) * 0.02) * 100) / 100;
         specialBadge = { label: `Schwerfeld (${gravityScale.toFixed(2).replace('.', ',')}g)`, kind: 'gravity' };
         specialTag = 'Schwerfeld';
       } else {
@@ -1535,6 +1724,32 @@ export function generateExtraLevels(): LevelDef[] {
       specialBadge = { label: `${starCount} Bonussterne`, kind: 'stars' };
       specialTag = `${starCount} Sterne`;
     }
+    prevSpecialTag = specialTag;
+
+    // Select a varied pre-built starter structure so consecutive levels look unmistakably different on open!
+    let starterPattern: StarterPattern =
+      specialPick === 'ruin'
+        ? 'ruinAbutments'
+        : levelNum === 100
+          ? 'pierStruts'
+          : STARTER_PATTERNS[(idx * 3 + offset) % STARTER_PATTERNS.length];
+
+    // Pick context-appropriate patterns when the chosen one doesn't exist on this bridge type
+    const hasCable = solution.members.some((m) => m.material === 'cable');
+    if (starterPattern === 'cableHarp' && !hasCable) starterPattern = 'zigzagTower';
+    if (starterPattern === 'pierStruts' && !hasInteriorPier) starterPattern = 'archStub';
+    if (starterPattern === prevStarterPattern) {
+      const candidates = STARTER_PATTERNS.filter(
+        (p) =>
+          p !== prevStarterPattern &&
+          (p !== 'cableHarp' || hasCable) &&
+          (p !== 'pierStruts' || hasInteriorPier)
+      );
+      starterPattern = candidates[(idx + chapter) % candidates.length] ?? 'empty';
+    }
+    prevStarterPattern = starterPattern;
+
+    starterBlueprint = extractStarterBlueprint(starterPattern, solution, anchors, halfSpan);
 
     // Re-check cost after any slope adjustment and enforce tight headroom
     const finalSolutionCost = calculateBridgeCost(solution);

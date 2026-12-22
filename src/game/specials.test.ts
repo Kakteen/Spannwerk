@@ -127,3 +127,34 @@ test('loadSavedData clears legacy v1 progress so all players start fresh on v2',
   }
 });
 
+test('Levels 7-100 vary cliff silhouettes, sky moods, and starter structures on every step', () => {
+  const withStarters = LEVELS.slice(6).filter((l) => (l.starterBlueprint?.members.length ?? 0) > 0);
+  assert.ok(withStarters.length >= 70, `Expected >=70 levels 7-100 with unique starter fragments, got ${withStarters.length}`);
+
+  const cliffSig = (l: typeof LEVELS[number]) => {
+    const left = l.cliffs.find((c) => c.kind === 'left');
+    if (!left) return '';
+    const minEdgeX = Math.max(...left.points.map((p) => p.x));
+    return left.points
+      .slice(2, -1)
+      .map((p) => `${(p.x - minEdgeX).toFixed(1)},${p.y.toFixed(1)}`)
+      .join(';');
+  };
+
+  for (let i = 7; i < LEVELS.length; i++) {
+    const prev = LEVELS[i - 1];
+    const cur = LEVELS[i];
+    assert.notEqual(cur.skyMood, prev.skyMood, `L${i + 1} repeats L${i} skyMood (${cur.skyMood})`);
+    assert.notEqual(cliffSig(cur), cliffSig(prev), `L${i + 1} repeats L${i} cliff silhouette`);
+  }
+});
+
+test('secret Level -1 station sits far behind Level 1 and stays separate from 1-100 list', async () => {
+  const { SECRET_STATION, LEVEL_STATIONS, isLevelUnlocked } = await import('./lobbyLayout');
+  const { SECRET_LEVEL, SECRET_LEVEL_INDEX } = await import('./levels');
+  assert.equal(LEVEL_STATIONS.length, 100);
+  assert.equal(SECRET_STATION.index, SECRET_LEVEL_INDEX);
+  assert.ok(SECRET_STATION.roadZ >= 80, `Expected secret station far behind L1, got z=${SECRET_STATION.roadZ}`);
+  assert.equal(isLevelUnlocked(-1, {}), true, 'Secret Level -1 must be playable once discovered');
+  assert.ok(SECRET_LEVEL.vehicles.reduce((s, v) => s + v.mass, 0) > 10000, 'Secret Level -1 must be ultra-heavy');
+});

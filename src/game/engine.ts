@@ -1,5 +1,5 @@
 import { sound } from './audio';
-import { LEVELS } from './levels';
+import { getLevelByIndex, LEVELS, SECRET_LEVEL_INDEX } from './levels';
 import { MATERIALS } from './materials';
 import { ParticlePool } from './particles';
 import { createSimulation, stepSimulation } from './physics';
@@ -130,7 +130,7 @@ export class BridgeGameEngine {
   }
 
   private get level(): LevelDef {
-    return LEVELS[this.levelIndex];
+    return getLevelByIndex(this.levelIndex);
   }
 
   private setScreen(screen: GameScreen) {
@@ -148,7 +148,10 @@ export class BridgeGameEngine {
   }
 
   public startGame(levelIdx?: number) {
-    if (typeof levelIdx === 'number' && levelIdx >= 0 && levelIdx < LEVELS.length) {
+    if (
+      typeof levelIdx === 'number' &&
+      (levelIdx === SECRET_LEVEL_INDEX || (levelIdx >= 0 && levelIdx < LEVELS.length))
+    ) {
       this.loadLevel(levelIdx, false);
     }
     if (document.activeElement instanceof HTMLElement) {
@@ -166,7 +169,10 @@ export class BridgeGameEngine {
   }
 
   public loadLevel(index: number, switchToPlaying: boolean = true) {
-    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+    this.levelIndex =
+      index === SECRET_LEVEL_INDEX
+        ? SECRET_LEVEL_INDEX
+        : Math.max(0, Math.min(LEVELS.length - 1, index));
     const lvl = this.level;
     const savedBp = this.saved.blueprints[lvl.id];
 
@@ -387,7 +393,9 @@ export class BridgeGameEngine {
   }
 
   public nextLevel() {
-    if (this.levelIndex < LEVELS.length - 1) {
+    if (this.levelIndex === SECRET_LEVEL_INDEX) {
+      this.returnToTitle();
+    } else if (this.levelIndex < LEVELS.length - 1) {
       this.loadLevel(this.levelIndex + 1, true);
     } else {
       this.returnToTitle();
@@ -396,7 +404,9 @@ export class BridgeGameEngine {
 
   public fitCamera() {
     const lvl = this.level;
-    this.camera.zoom = this.fixedZoom;
+    const spanW = Math.max(1, lvl.bounds.maxX - lvl.bounds.minX);
+    const widthFit = this.width > 120 ? (this.width * 0.9) / (spanW + 4) : this.fixedZoom;
+    this.camera.zoom = spanW > 30 ? Math.min(this.fixedZoom, Math.max(24, widthFit)) : this.fixedZoom;
     this.camera.cx = (lvl.bounds.minX + lvl.bounds.maxX) * 0.5;
     this.camera.cy = (lvl.bounds.minY + lvl.bounds.maxY) * 0.5 + (this.screen === 'title' ? -0.8 : 0.15);
   }
@@ -816,7 +826,7 @@ export class BridgeGameEngine {
           brokenCount: sim.brokenCount,
           stars,
           isNewBest,
-          hasNextLevel: this.levelIndex < LEVELS.length - 1,
+          hasNextLevel: this.levelIndex >= 0 && this.levelIndex < LEVELS.length - 1,
         };
         this.outcomeDelay = 0.65;
         sound.playVictory();
@@ -831,7 +841,7 @@ export class BridgeGameEngine {
           stars: 0,
           failReason: ev.reason,
           isNewBest: false,
-          hasNextLevel: this.levelIndex < LEVELS.length - 1,
+          hasNextLevel: this.levelIndex >= 0 && this.levelIndex < LEVELS.length - 1,
         };
         this.outcomeDelay = 0.7;
         sound.playFail();

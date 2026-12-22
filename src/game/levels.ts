@@ -1,8 +1,15 @@
 import { generateExtraLevels, LEVEL_CHAPTERS } from './levelGenerator';
+import { SECRET_LEVEL, SECRET_LEVEL_ID, SECRET_LEVEL_INDEX } from './secretLevel';
 import { BlueprintData, getLevelSeason, LevelDef, MaterialType, NodeData, SEASONS, SeasonType } from './types';
 
-export { getLevelSeason, LEVEL_CHAPTERS, SEASONS };
+export { getLevelSeason, LEVEL_CHAPTERS, SEASONS, SECRET_LEVEL, SECRET_LEVEL_ID, SECRET_LEVEL_INDEX };
 export type { SeasonType };
+
+export function getLevelByIndex(index: number): LevelDef {
+  if (index === SECRET_LEVEL_INDEX) return SECRET_LEVEL;
+  const clamped = Math.max(0, Math.min(LEVELS.length - 1, index));
+  return LEVELS[clamped];
+}
 
 /**
  * Helper to construct a clean truss blueprint with automatic node deduplication.

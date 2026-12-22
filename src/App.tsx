@@ -123,12 +123,20 @@ export default function App() {
     const latest = loadSavedData();
     const newHighest = getHighestUnlockedIndex(latest.progress);
     const unlocked =
-      newHighest > highestBeforePlayRef.current && newHighest < TOTAL_LOBBY_LEVELS
+      activeLevelIndex >= 0 &&
+      newHighest > highestBeforePlayRef.current &&
+      newHighest < TOTAL_LOBBY_LEVELS
         ? newHighest
         : null;
     setSaved(latest);
     setNewlyUnlockedIndex(unlocked);
-    setLobbyFocusIndex(unlocked != null ? Math.max(0, unlocked - 1) : activeLevelIndex);
+    setLobbyFocusIndex(
+      activeLevelIndex === -1
+        ? -1
+        : unlocked != null
+          ? Math.max(0, unlocked - 1)
+          : activeLevelIndex
+    );
     setView('lobby');
   }, [activeLevelIndex]);
 

@@ -32,7 +32,9 @@ export function OutcomeModal({
         <div className="hud-panel w-full max-w-sm rounded-xl p-6 text-[#142d42]">
           <h2 className="font-display text-2xl font-bold tracking-tight">Pause</h2>
           <p className="text-sm text-[#496278] mt-1">
-            Level {snapshot.levelIndex + 1} · {snapshot.levelName}
+            {snapshot.levelIndex === -1
+              ? `Geheim · Level -1 · ${snapshot.levelName}`
+              : `Level ${snapshot.levelIndex + 1} · ${snapshot.levelName}`}
           </p>
 
           <div className="flex flex-col gap-2.5 mt-6">
@@ -80,7 +82,9 @@ export function OutcomeModal({
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="text-xs font-medium text-[#1f6f52]">
-                Level {snapshot.levelIndex + 1} abgeschlossen
+                {snapshot.levelIndex === -1
+                  ? 'Geheimes Level -1 bezwungen'
+                  : `Level ${snapshot.levelIndex + 1} abgeschlossen`}
                 {outcome.isNewBest && ' · Neue Bestmarke'}
               </div>
               <h2 className="font-display text-3xl font-bold tracking-tight mt-0.5">

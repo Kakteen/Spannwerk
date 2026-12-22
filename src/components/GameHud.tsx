@@ -125,16 +125,22 @@ export function GameHud({
             title="Zur Level-Straße"
           >
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#5c7388] leading-none whitespace-nowrap">
-              <Map className="w-3.5 h-3.5 text-[#e0533c]" />
+              <Map className={`w-3.5 h-3.5 ${snapshot.levelIndex === -1 ? 'text-[#dc2626]' : 'text-[#e0533c]'}`} />
               <span className="tabular-nums">
-                Level {snapshot.levelIndex + 1}/{snapshot.totalLevels}
+                {snapshot.levelIndex === -1
+                  ? 'Geheim · Level -1'
+                  : `Level ${snapshot.levelIndex + 1}/${snapshot.totalLevels}`}
               </span>
               <span className="text-[#5c7388]/40">·</span>
               <span
                 className="font-semibold px-1.5 py-0.5 rounded text-[10px]"
-                style={{ color: seasonInfo.accentColor, backgroundColor: seasonInfo.badgeBg }}
+                style={
+                  snapshot.levelIndex === -1
+                    ? { color: '#b91c1c', backgroundColor: 'rgba(220, 38, 38, 0.14)' }
+                    : { color: seasonInfo.accentColor, backgroundColor: seasonInfo.badgeBg }
+                }
               >
-                {seasonInfo.name}
+                {snapshot.levelIndex === -1 ? 'Abgrund' : seasonInfo.name}
               </span>
             </div>
             <div className="font-display text-base font-bold text-[#142d42] leading-tight mt-0.5 whitespace-nowrap">
@@ -143,7 +149,9 @@ export function GameHud({
             {snapshot.specialBadge && (
               <div
                 data-testid="special-badge"
-                className="inline-flex items-center gap-1 mt-1 text-[10px] font-semibold text-[#b45309] leading-none"
+                className={`inline-flex items-center gap-1 mt-1 text-[10px] font-semibold leading-none ${
+                  snapshot.levelIndex === -1 ? 'text-[#b91c1c]' : 'text-[#b45309]'
+                }`}
               >
                 <SpecialIcon kind={snapshot.specialBadge.kind} />
                 <span>{snapshot.specialBadge.label}</span>

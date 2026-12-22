@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEVELS } from './levels';
+import { LEVELS, SECRET_LEVEL } from './levels';
 import { createSimulation, stepSimulation } from './physics';
 import { calculateBridgeCost } from './rules';
 
@@ -29,6 +29,22 @@ test('all 100 level reference solutions pass simulation under budget with zero b
   }
 
   assert.equal(failures.length, 0, `${failures.length} levels failed:\n${failures.join('\n')}`);
+});
+
+test('secret Level -1 (Der Abgrund) reference solution passes under budget with zero breaks', () => {
+  const cost = calculateBridgeCost(SECRET_LEVEL.solution);
+  assert.ok(cost <= SECRET_LEVEL.budget, `Secret L-1 cost $${cost} > budget $${SECRET_LEVEL.budget}`);
+  const sim = createSimulation(SECRET_LEVEL, SECRET_LEVEL.solution);
+  const maxSteps = 60 * 34;
+  for (let i = 0; i < maxSteps && sim.status === 'running'; i++) {
+    stepSimulation(sim, 1 / 60);
+  }
+  assert.equal(
+    sim.status,
+    'victory',
+    `Secret L-1 failed: reason=${sim.failReason ?? 'timeout'} t=${sim.time.toFixed(1)}s broken=${sim.brokenCount} maxStress=${Math.round(sim.maxStress * 100)}% arrived=${sim.vehiclesArrived}/${sim.vehicles.length}`
+  );
+  assert.equal(sim.brokenCount, 0, `Secret L-1 had ${sim.brokenCount} breaks (maxStress=${Math.round(sim.maxStress * 100)}%)`);
 });
 
 test('empty bridge gap causes vehicle failure', () => {

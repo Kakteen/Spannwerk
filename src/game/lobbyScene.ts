@@ -9,6 +9,8 @@ import {
   ROAD_END_Z,
   ROAD_HALF_WIDTH,
   ROAD_START_Z,
+  SECRET_ROAD_START_Z,
+  SECRET_STATION,
   TOTAL_LOBBY_LEVELS,
   findBridgeAt,
   getHighestUnlockedIndex,
@@ -235,6 +237,66 @@ function sampleBiome(z: number, grassOut: THREE.Color, hillOut: THREE.Color) {
   const h1 = new THREE.Color(CHAPTER_BIOMES[i1].hill);
   blendColor(g0, g1, t, grassOut);
   blendColor(h0, h1, t, hillOut);
+
+  // Far behind Level 1 (z > 14): blend into dark volcanic basalt / ash
+  if (z > 14) {
+    const bt = Math.max(0, Math.min(1, (z - 14) / 74));
+    const smooth = bt * bt * (3 - 2 * bt);
+    const ashGrass = new THREE.Color(0x2f2933);
+    const ashHill = new THREE.Color(0x1e1a24);
+    blendColor(grassOut, ashGrass, smooth, grassOut);
+    blendColor(hillOut, ashHill, smooth, hillOut);
+  }
+}
+
+function drawSecretSignCanvas(
+  canvas: HTMLCanvasElement,
+  completed: boolean,
+  stars: number
+) {
+  const ctx = canvas.getContext('2d')!;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Obsidian plate
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#1e1620');
+  bg.addColorStop(1, '#0d090f');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const accent = completed ? '#f59e0b' : '#dc2626';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, w - 14, h - 14);
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, w, 62);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 26px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(completed ? 'BEZWUNGEN' : 'GEHEIM', w / 2, 33);
+
+  ctx.fillStyle = '#fecaca';
+  ctx.font = '900 128px system-ui, -apple-system, sans-serif';
+  ctx.fillText('-1', w / 2, 146);
+
+  if (completed) {
+    const cx = w / 2;
+    const cy = 222;
+    const gap = 52;
+    for (let i = 0; i < 3; i++) {
+      const sx = cx + (i - 1) * gap;
+      drawStar2D(ctx, sx, cy, 17, 7.5, i < stars ? '#f5b301' : '#3f3f46', i < stars ? '#92400e' : '#52525b');
+    }
+  } else {
+    ctx.fillStyle = '#ef4444';
+    ctx.font = '800 23px system-ui, -apple-system, sans-serif';
+    ctx.fillText('DER ABGRUND', w / 2, 224);
+  }
 }
 
 export class LobbySceneController {
@@ -261,6 +323,20 @@ export class LobbySceneController {
   private sparkGeo: THREE.OctahedronGeometry;
   private sparkMat: THREE.MeshBasicMaterial;
   private roadTex: THREE.CanvasTexture;
+  private secretBeaconMats: THREE.MeshStandardMaterial[] = [];
+  private secretSignTex: THREE.CanvasTexture | null = null;
+  private secretSignBoardGroup: THREE.Group | null = null;
+  private secretPadRingMat: THREE.MeshStandardMaterial | null = null;
+  private secretCrystal: THREE.Mesh | null = null;
+  private secretHoverScale = 1;
+  private secretCompleted = false;
+  private secretStars = 0;
+  private readonly daySkyColor = new THREE.Color(0xaed6f2);
+  private readonly dayFogColor = new THREE.Color(0xbfe0f5);
+  private readonly abyssSkyColor = new THREE.Color(0x1f1722);
+  private readonly abyssFogColor = new THREE.Color(0x2d1d26);
+  private scratchSkyColor = new THREE.Color();
+  private scratchFogColor = new THREE.Color();
 
   // Adventurer car that sits near the highest unlocked level
   private carGroup: THREE.Group;
@@ -392,6 +468,7 @@ export class LobbySceneController {
     this.buildBridges();
     this.buildMileposts();
     this.buildStations();
+    this.buildSecretTrail();
     this.buildScenery();
     this.buildLandmarks();
     this.buildClouds();
@@ -407,9 +484,9 @@ export class LobbySceneController {
           ? Math.max(0, options.newlyUnlockedIndex - 1)
           : highest;
 
-    this.camZ = LEVEL_STATIONS[focusIdx].roadZ;
+    this.camZ = focusIdx === -1 ? SECRET_STATION.roadZ : LEVEL_STATIONS[Math.max(0, Math.min(TOTAL_LOBBY_LEVELS - 1, focusIdx))].roadZ;
     this.targetCamZ = this.camZ;
-    this.carZ = LEVEL_STATIONS[focusIdx].roadZ + 2.6;
+    this.carZ = LEVEL_STATIONS[highest].roadZ + 2.6;
     this.carTargetZ = LEVEL_STATIONS[highest].roadZ + 2.6;
     this.updateCarTransform();
 
@@ -440,9 +517,9 @@ export class LobbySceneController {
   }
 
   private buildTerrain() {
-    const zStart = ROAD_START_Z + 28;
+    const zStart = SECRET_ROAD_START_Z + 38;
     const zEnd = ROAD_END_Z - 48;
-    const segZ = 210;
+    const segZ = 250;
     const segX = 28;
     const halfWidth = 82;
 
@@ -535,9 +612,9 @@ export class LobbySceneController {
   }
 
   private buildRoad() {
-    const zStart = ROAD_START_Z + 18;
+    const zStart = SECRET_ROAD_START_Z + 22;
     const zEnd = ROAD_END_Z - 14;
-    const steps = 320;
+    const steps = 385;
     const hw = ROAD_HALF_WIDTH;
 
     const topPos: number[] = [];
@@ -1015,6 +1092,197 @@ export class LobbySceneController {
     }
   }
 
+  private buildSecretTrail() {
+    const pillarGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 2.2, 0.46));
+    const capGeo = this.trackGeo(new THREE.ConeGeometry(0.42, 0.55, 4));
+    const emberGeo = this.trackGeo(new THREE.OctahedronGeometry(0.22, 0));
+    const spikeGeo = this.trackGeo(new THREE.ConeGeometry(1.15, 5.2, 5));
+    const darkStoneMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x26212b, roughness: 0.9, flatShading: true }));
+    const obsidianMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x17121c, roughness: 0.45, metalness: 0.25, flatShading: true }));
+
+    // Flickering stone ember lanterns leading the curious player far behind Level 1
+    for (let z = 24; z <= SECRET_ROAD_START_Z - 18; z += 14) {
+      const rx = roadCenterX(z);
+      const ry = roadHeightY(z);
+      const slope = roadSlopeX(z);
+      const len = Math.hypot(slope, -1);
+      const nx = 1 / len;
+      const nz = slope / len;
+      for (const s of [-1, 1]) {
+        const px = rx + nx * s * (ROAD_HALF_WIDTH + 0.95);
+        const pz = z + nz * s * (ROAD_HALF_WIDTH + 0.95);
+        const pillar = new THREE.Mesh(pillarGeo, darkStoneMat);
+        pillar.position.set(px, ry + 0.95, pz);
+        this.scene.add(pillar);
+
+        const cap = new THREE.Mesh(capGeo, obsidianMat);
+        cap.position.set(px, ry + 2.35, pz);
+        cap.rotation.y = Math.PI / 4;
+        this.scene.add(cap);
+
+        const emberMat = this.trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xff5a36,
+            emissive: 0xdc2626,
+            emissiveIntensity: 1.4,
+            roughness: 0.25,
+          })
+        );
+        const ember = new THREE.Mesh(emberGeo, emberMat);
+        ember.position.set(px, ry + 1.85, pz);
+        this.scene.add(ember);
+        this.secretBeaconMats.push(emberMat);
+      }
+    }
+
+    // Obsidian rock monolith spires lining the rear volcanic corridor
+    const rng = seededRng(66613);
+    for (let z = 30; z <= SECRET_ROAD_START_Z + 12; z += 9) {
+      const rx = roadCenterX(z);
+      for (const s of [-1, 1]) {
+        const offset = 9.5 + rng() * 18;
+        const x = rx + s * offset;
+        const zz = z + (rng() - 0.5) * 4;
+        if (Math.hypot(x - SECRET_STATION.padX, zz - SECRET_STATION.padZ) < 6.5) continue;
+        const y = groundHeightAt(x, zz);
+        const spire = new THREE.Mesh(spikeGeo, obsidianMat);
+        const sc = 0.7 + rng() * 1.1;
+        spire.scale.set(sc * 0.9, sc * (1.1 + rng() * 0.8), sc * 0.9);
+        spire.position.set(x, y + sc * 1.2 - 0.8, zz);
+        spire.rotation.set((rng() - 0.5) * 0.2, rng() * Math.PI, (rng() - 0.5) * 0.25);
+        this.scene.add(spire);
+      }
+    }
+
+    // Secret Level -1 Obsidian & Crimson Shrine
+    const st = SECRET_STATION;
+    const p = this.progress[st.levelId];
+    this.secretCompleted = Boolean(p?.completed);
+    this.secretStars = p?.stars ?? 0;
+
+    const group = new THREE.Group();
+    group.position.set(st.padX, st.padY + 0.34, st.padZ);
+
+    const plinth = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(2.65, 3.05, 1.8, 8)), obsidianMat);
+    plinth.position.y = -0.82;
+    group.add(plinth);
+
+    const padTop = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(2.45, 2.45, 0.18, 8)), darkStoneMat);
+    padTop.position.y = 0.06;
+    group.add(padTop);
+
+    const dx = st.roadX - st.padX;
+    const dz = st.roadZ - st.padZ;
+    const wLen = Math.max(1.4, Math.hypot(dx, dz) - 0.8);
+    const walk = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.9, 0.24, wLen)), obsidianMat);
+    walk.position.set(dx * 0.45, -0.05, dz * 0.45);
+    walk.rotation.y = Math.atan2(dx, dz);
+    group.add(walk);
+
+    this.secretPadRingMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: this.secretCompleted ? 0xf59e0b : 0xef4444,
+        emissive: this.secretCompleted ? 0xd97706 : 0xdc2626,
+        emissiveIntensity: 1.15,
+        roughness: 0.3,
+      })
+    );
+    const padRing = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(2.48, 0.14, 10, 28)), this.secretPadRingMat);
+    padRing.rotation.x = Math.PI / 2;
+    padRing.position.y = 0.2;
+    group.add(padRing);
+
+    const boardGroup = new THREE.Group();
+    boardGroup.rotation.y = st.signYaw;
+    boardGroup.position.set(st.signX - st.padX, 0, st.signZ - st.padZ);
+    group.add(boardGroup);
+    this.secretSignBoardGroup = boardGroup;
+
+    const postGeo = this.trackGeo(new THREE.BoxGeometry(0.32, 3.6, 0.32));
+    const pL = new THREE.Mesh(postGeo, obsidianMat);
+    pL.position.set(-1.32, 1.75, 0);
+    const pR = new THREE.Mesh(postGeo, obsidianMat);
+    pR.position.set(1.32, 1.75, 0);
+    boardGroup.add(pL, pR);
+
+    const frame = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(3.46, 2.7, 0.34)), obsidianMat);
+    frame.position.set(0, 2.85, 0);
+    boardGroup.add(frame);
+
+    const archTop = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(3.92, 0.3, 0.85)), darkStoneMat);
+    archTop.position.set(0, 4.3, 0);
+    const hornL = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.28, 0.95, 4)), obsidianMat);
+    hornL.position.set(-1.75, 4.82, 0);
+    const hornR = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.28, 0.95, 4)), obsidianMat);
+    hornR.position.set(1.75, 4.82, 0);
+    boardGroup.add(archTop, hornL, hornR);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    drawSecretSignCanvas(canvas, this.secretCompleted, this.secretStars);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(4, this.maxAniso);
+    this.disposables.textures.push(tex);
+    this.secretSignTex = tex;
+
+    const faceMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: new THREE.Color(0x3b0a0a),
+        emissiveMap: tex,
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+      })
+    );
+    const planeGeo = this.trackGeo(new THREE.PlaneGeometry(3.12, 2.42));
+    const front = new THREE.Mesh(planeGeo, faceMat);
+    front.position.set(0, 2.85, 0.185);
+    const back = new THREE.Mesh(planeGeo, faceMat);
+    back.position.set(0, 2.85, -0.185);
+    back.rotation.y = Math.PI;
+    boardGroup.add(front, back);
+
+    // Floating glowing crimson crystal above the -1 shrine
+    const crystalMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: this.secretCompleted ? 0xfbbf24 : 0xef4444,
+        emissive: this.secretCompleted ? 0xd97706 : 0xb91c1c,
+        emissiveIntensity: 1.35,
+        roughness: 0.2,
+        metalness: 0.35,
+      })
+    );
+    const crystal = new THREE.Mesh(this.trackGeo(new THREE.OctahedronGeometry(0.56, 0)), crystalMat);
+    crystal.scale.set(0.85, 1.35, 0.85);
+    crystal.position.set(0, 5.55, 0);
+    boardGroup.add(crystal);
+    this.secretCrystal = crystal;
+
+    // Large raycast hitbox targeting index -1
+    const hitbox = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(5.2, 6.2, 5.2)),
+      this.trackMat(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    hitbox.position.set(0, 2.8, 0);
+    hitbox.userData = { levelIndex: -1 };
+    group.add(hitbox);
+    this.hitboxes.push(hitbox);
+
+    // Dead-end monolith gate right past the secret station so players know they hit the abyss edge
+    const endZ = SECRET_ROAD_START_Z + 4;
+    const endX = roadCenterX(endZ);
+    const endY = roadHeightY(endZ);
+    const gateL = new THREE.Mesh(spikeGeo, obsidianMat);
+    gateL.position.set(endX - 4.2, endY + 2.1, endZ);
+    const gateR = new THREE.Mesh(spikeGeo, obsidianMat);
+    gateR.position.set(endX + 4.2, endY + 2.1, endZ);
+    this.scene.add(gateL, gateR);
+
+    this.scene.add(group);
+  }
+
   private buildScenery() {
     const rng = seededRng(202604);
     const treeMatrices: THREE.Matrix4[] = [];
@@ -1315,6 +1583,16 @@ export class LobbySceneController {
       this.setStationLockedVisually(newlyUnlockedIndex);
       this.unlockQueue.push(newlyUnlockedIndex);
     }
+
+    const sp = nextProgress[SECRET_STATION.levelId];
+    const nextSecComp = Boolean(sp?.completed);
+    const nextSecStars = sp?.stars ?? 0;
+    if (this.secretSignTex && (nextSecComp !== this.secretCompleted || nextSecStars !== this.secretStars)) {
+      this.secretCompleted = nextSecComp;
+      this.secretStars = nextSecStars;
+      drawSecretSignCanvas(this.secretSignTex.image as HTMLCanvasElement, nextSecComp, nextSecStars);
+      this.secretSignTex.needsUpdate = true;
+    }
   }
 
   public setTitleMode(isTitle: boolean) {
@@ -1329,6 +1607,11 @@ export class LobbySceneController {
   }
 
   public focusLevel(index: number) {
+    if (index === -1) {
+      this.targetCamZ = SECRET_STATION.roadZ;
+      this.targetCamOffsetX = SECRET_STATION.side * 1.4;
+      return;
+    }
     const clamped = Math.max(0, Math.min(TOTAL_LOBBY_LEVELS - 1, index));
     const st = LEVEL_STATIONS[clamped];
     this.targetCamZ = st.roadZ;
@@ -1401,7 +1684,7 @@ export class LobbySceneController {
 
       if (this.dragMoved) {
         const panScale = 0.16;
-        this.targetCamZ = Math.max(ROAD_END_Z + 18, Math.min(ROAD_START_Z + 4, this.targetCamZ - dy * panScale));
+        this.targetCamZ = Math.max(ROAD_END_Z + 18, Math.min(SECRET_STATION.roadZ + 10, this.targetCamZ - dy * panScale));
         this.targetCamOffsetX = Math.max(-18, Math.min(18, this.targetCamOffsetX - dx * panScale * 0.55));
         this.pointerDownPos.x = e.clientX;
         this.pointerDownPos.y = e.clientY;
@@ -1541,7 +1824,7 @@ export class LobbySceneController {
         this.targetCamZ = Math.max(ROAD_END_Z + 18, this.targetCamZ - moveSpeed * dt);
       }
       if (this.keysHeld.has('arrowdown') || this.keysHeld.has('s')) {
-        this.targetCamZ = Math.min(ROAD_START_Z + 4, this.targetCamZ + moveSpeed * dt);
+        this.targetCamZ = Math.min(SECRET_STATION.roadZ + 10, this.targetCamZ + moveSpeed * dt);
       }
       if (this.keysHeld.has('arrowleft') || this.keysHeld.has('a')) {
         this.targetCamOffsetX = Math.max(-18, this.targetCamOffsetX - 18 * dt);
@@ -1650,6 +1933,40 @@ export class LobbySceneController {
     for (let i = 0; i < this.waterMaterials.length; i++) {
       this.waterMaterials[i].emissive.setHex(0x0b3a54);
       this.waterMaterials[i].emissiveIntensity = 0.08 + Math.sin(this.worldTime * 1.5 + i) * 0.04;
+    }
+
+    // Smoothly darken sky & fog only when venturing far behind Level 1 toward Level -1
+    const abyssT = Math.max(0, Math.min(1, (this.camZ - 18) / 76));
+    const abyssSmooth = abyssT * abyssT * (3 - 2 * abyssT);
+    blendColor(this.daySkyColor, this.abyssSkyColor, abyssSmooth, this.scratchSkyColor);
+    blendColor(this.dayFogColor, this.abyssFogColor, abyssSmooth, this.scratchFogColor);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.copy(this.scratchSkyColor);
+    }
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.copy(this.scratchFogColor);
+      this.scene.fog.near = 72 - abyssSmooth * 34;
+      this.scene.fog.far = 260 - abyssSmooth * 120;
+    }
+
+    // Animate flickering secret ember lanterns & Level -1 crystal
+    if (this.camZ > 4) {
+      for (let i = 0; i < this.secretBeaconMats.length; i++) {
+        this.secretBeaconMats[i].emissiveIntensity = 1.0 + Math.sin(this.worldTime * 4.5 + i * 1.7) * 0.45;
+      }
+      if (this.secretCrystal) {
+        this.secretCrystal.rotation.y = this.worldTime * 1.1;
+        this.secretCrystal.position.y = 5.55 + Math.sin(this.worldTime * 2.2) * 0.2;
+      }
+      if (this.secretPadRingMat) {
+        this.secretPadRingMat.emissiveIntensity = 0.9 + Math.sin(this.worldTime * 3.0) * 0.35;
+      }
+      if (this.secretSignBoardGroup) {
+        const wantSecScale =
+          this.selectedIndex === -1 ? 1.13 : this.hoveredIndex === -1 ? 1.07 : 1.0;
+        this.secretHoverScale += (wantSecScale - this.secretHoverScale) * Math.min(1, dt * 10);
+        this.secretSignBoardGroup.scale.setScalar(this.secretHoverScale);
+      }
     }
 
     // Update celebration sparks

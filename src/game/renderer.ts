@@ -81,10 +81,16 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   const { width: w, height: h, camera, level, worldTime } = state;
   const season: SeasonType = level.season ?? getLevelSeason(level.index);
 
-  // 1. Seasonal daylight sky gradient & per-level skyMood tint
+  // 1. Seasonal daylight sky gradient & per-level skyMood tint (special obsidian-crimson sky for Level -1)
+  const isAbyss = level.id === 'level_minus_1';
   const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
   const mood = level.skyMood ?? 'crisp';
-  if (mood === 'twilight') {
+  if (isAbyss) {
+    skyGrad.addColorStop(0, '#120d16');
+    skyGrad.addColorStop(0.45, '#2b1620');
+    skyGrad.addColorStop(0.78, '#5c1f24');
+    skyGrad.addColorStop(1, '#261419');
+  } else if (mood === 'twilight') {
     skyGrad.addColorStop(0, '#1e293b');
     skyGrad.addColorStop(0.45, '#475569');
     skyGrad.addColorStop(0.8, '#c27b5f');
@@ -137,9 +143,13 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   // Subtle seasonal sun disc in upper negative space (seed-varied horizontal angle)
   const seedMod = ((level.mountainSeed ?? level.index * 37) % 5);
   const sunX = w * (0.18 + (seedMod === 2 ? 0.64 : seedMod * 0.16));
-  const sunY = h * (mood === 'dawn' || mood === 'twilight' ? 0.34 : season === 'autumn' ? 0.22 : season === 'winter' ? 0.18 : 0.15);
-  const sunHalo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, season === 'summer' ? 180 : 140);
-  if (mood === 'storm') {
+  const sunY = h * (isAbyss ? 0.28 : mood === 'dawn' || mood === 'twilight' ? 0.34 : season === 'autumn' ? 0.22 : season === 'winter' ? 0.18 : 0.15);
+  const sunHalo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, isAbyss ? 175 : season === 'summer' ? 180 : 140);
+  if (isAbyss) {
+    sunHalo.addColorStop(0, 'rgba(252, 165, 165, 0.72)');
+    sunHalo.addColorStop(0.28, 'rgba(220, 38, 38, 0.42)');
+    sunHalo.addColorStop(1, 'rgba(127, 29, 29, 0)');
+  } else if (mood === 'storm') {
     sunHalo.addColorStop(0, 'rgba(226, 232, 240, 0.45)');
     sunHalo.addColorStop(1, 'rgba(226, 232, 240, 0)');
   } else if (mood === 'dawn' || mood === 'twilight') {
@@ -167,7 +177,7 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
   ctx.fillRect(sunX - 190, sunY - 190, 380, 380);
 
   // 2. Drifting stylized clouds (screen-space parallax)
-  drawClouds(ctx, w, h, worldTime, season);
+  drawClouds(ctx, w, h, worldTime, season, mood, isAbyss);
 
   // 3. Layered Alpine mountains (unique silhouette per level)
   drawMountainLayers(ctx, w, h, camera, season, level.mountainSeed ?? level.index * 31 + 7);
@@ -304,11 +314,60 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
 
   ctx.restore();
 
-  // 16. Screen-space ambient seasonal weather overlay & crosswind streaks
+  // 16. Screen-space ambient seasonal weather overlay, storm rain, embers & crosswind streaks
   drawWeatherOverlay(ctx, w, h, season, worldTime);
+  if (mood === 'storm' && !state.isTitle) {
+    drawStormRain(ctx, w, h, worldTime, level.wind?.force ?? -1.5, isAbyss);
+  }
+  if (isAbyss && !state.isTitle) {
+    drawAbyssEmbers(ctx, w, h, worldTime);
+  }
   if (level.wind && !state.isTitle) {
     drawWindStreaks(ctx, w, h, level.wind, worldTime);
   }
+}
+
+function drawStormRain(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  time: number,
+  windForce: number,
+  isAbyss: boolean
+) {
+  ctx.save();
+  ctx.strokeStyle = isAbyss ? 'rgba(254, 202, 202, 0.24)' : 'rgba(226, 232, 240, 0.28)';
+  ctx.lineWidth = 1.2;
+  const slant = Math.max(-18, Math.min(18, windForce * 3.2));
+  const count = 48;
+  ctx.beginPath();
+  for (let i = 0; i < count; i++) {
+    const px = (((i * 97.3 + time * windForce * 36) % (w + 120)) + (w + 120)) % (w + 120) - 60;
+    const py = (((i * 53.7 + time * (420 + (i % 5) * 45)) % (h + 60)) + (h + 60)) % (h + 60) - 30;
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + slant, py + 22);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawAbyssEmbers(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  time: number
+) {
+  ctx.save();
+  for (let i = 0; i < 24; i++) {
+    const ex = (((i * 113.1 - time * (28 + (i % 4) * 9)) % (w + 80)) + (w + 80)) % (w + 80) - 40;
+    const ey = h - (((i * 71.9 + time * (32 + (i % 3) * 14)) % (h + 40)) + (h + 40)) % (h + 40);
+    const pulse = 0.45 + Math.sin(time * 4.2 + i) * 0.35;
+    ctx.fillStyle = i % 3 === 0 ? `rgba(251, 191, 36, ${pulse})` : `rgba(239, 68, 68, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 1.8 + (i % 3) * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawClouds(
@@ -316,17 +375,24 @@ function drawClouds(
   w: number,
   h: number,
   time: number,
-  season: SeasonType
+  season: SeasonType,
+  mood?: LevelDef['skyMood'],
+  isAbyss?: boolean
 ) {
   ctx.save();
-  ctx.fillStyle =
-    season === 'winter'
-      ? 'rgba(240, 245, 252, 0.82)'
-      : season === 'autumn'
-        ? 'rgba(255, 248, 238, 0.72)'
-        : season === 'summer'
-          ? 'rgba(255, 255, 255, 0.78)'
-          : 'rgba(255, 255, 255, 0.72)';
+  ctx.fillStyle = isAbyss
+    ? 'rgba(42, 24, 30, 0.58)'
+    : mood === 'twilight'
+      ? 'rgba(130, 138, 162, 0.44)'
+      : mood === 'storm'
+        ? 'rgba(148, 163, 184, 0.52)'
+        : season === 'winter'
+          ? 'rgba(240, 245, 252, 0.82)'
+          : season === 'autumn' || mood === 'golden'
+            ? 'rgba(255, 248, 238, 0.72)'
+            : season === 'summer'
+              ? 'rgba(255, 255, 255, 0.78)'
+              : 'rgba(255, 255, 255, 0.72)';
   const clouds = [
     { baseX: 0.12, y: 0.14, scale: 1.0, speed: season === 'autumn' ? 8 : 6 },
     { baseX: 0.44, y: 0.09, scale: 1.25, speed: season === 'autumn' ? 6 : 4.5 },
@@ -537,9 +603,13 @@ function drawCliffsAndRoads(ctx: CanvasRenderingContext2D, level: LevelDef, seas
         ctx.fillRect(topL - 0.14, topY - 0.09, topR - topL + 0.28, 0.06);
       }
     } else {
-      // Earthy low-poly rock strata cliff with crisp geometric facets
+      // Earthy low-poly rock strata cliff with crisp geometric facets (dark basalt for Level -1)
       const grad = ctx.createLinearGradient(0, 0, 0, 8.5);
-      if (season === 'winter') {
+      if (level.id === 'level_minus_1') {
+        grad.addColorStop(0, '#362e3a');
+        grad.addColorStop(0.5, '#221c26');
+        grad.addColorStop(1, '#120d14');
+      } else if (season === 'winter') {
         grad.addColorStop(0, '#5f6974');
         grad.addColorStop(0.5, '#444d57');
         grad.addColorStop(1, '#2c333a');
@@ -863,7 +933,11 @@ function drawWaterBack(
   const wy = level.waterLevel;
 
   const grad = ctx.createLinearGradient(0, wy, 0, bottom);
-  if (season === 'winter') {
+  if (level.id === 'level_minus_1') {
+    grad.addColorStop(0, '#7f1d1d');
+    grad.addColorStop(0.35, '#450a0a');
+    grad.addColorStop(1, '#1a0608');
+  } else if (season === 'winter') {
     grad.addColorStop(0, '#93c5fd');
     grad.addColorStop(0.35, '#60a5fa');
     grad.addColorStop(1, '#1e3a8a');
