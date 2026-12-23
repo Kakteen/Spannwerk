@@ -1,8 +1,6 @@
 export type MaterialType = 'road' | 'wood' | 'steel' | 'cable';
 
-export type HydraulicToolType = 'hydraulic' | 'hydraulicSupport';
-
-export type ToolType = MaterialType | HydraulicToolType | 'erase' | 'move';
+export type ToolType = MaterialType | 'erase' | 'move';
 
 export type GameScreen = 'title' | 'playing' | 'paused' | 'victory' | 'failed';
 
@@ -22,12 +20,6 @@ export interface NodeData {
   fixed: boolean;
   /** Optional anchor styling category for cliff/tower/pier pins */
   anchorKind?: 'road' | 'rock' | 'tower';
-  /** Optional pivot/hinge designation for movable bridge structures */
-  isPivot?: boolean;
-  /** Optional extra nodal mass (kg) e.g. for hydraulic counterweights */
-  extraMass?: number;
-  /** Optional vertical guide rail X lock for vertical-lift hydraulic towers */
-  guideX?: number;
 }
 
 export interface MemberData {
@@ -37,15 +29,11 @@ export interface MemberData {
   material: MaterialType;
   /** Pre-placed locked structural piece belonging to the level */
   locked?: boolean;
-  /** True when member belongs to a hydraulically movable deck/leaf */
-  movable?: boolean;
 }
 
 export interface BlueprintData {
   nodes: NodeData[];
   members: MemberData[];
-  /** Optional player-placed or starter hydraulic cylinders/supports */
-  hydraulics?: HydraulicActuatorDef[];
 }
 
 export interface VehicleSpec {
@@ -125,7 +113,7 @@ export const SEASONS: Record<SeasonType, SeasonInfo> = {
   autumn: {
     id: 'autumn',
     name: 'Herbst',
-    subtitle: 'Höhenzüge & Hydraulik-Konstruktionen',
+    subtitle: 'Höhenzüge & Schwere Konstruktionen',
     levelRange: 'Level 51–75',
     accentColor: '#d97706',
     badgeBg: 'rgba(217, 119, 6, 0.12)',
@@ -257,74 +245,6 @@ export interface LevelElevation {
   profile?: TerrainProfileType;
 }
 
-/** Hydraulic mechanism categories — modeled as a separate actuator system */
-export type HydraulicKind = 'lift' | 'bascule' | 'doubleLift' | 'swing' | 'support';
-
-export interface HydraulicActuatorDef {
-  id: string;
-  label: string;
-  kind: HydraulicKind;
-  /** Node ID of fixed cylinder base / trunnion */
-  anchorId: string;
-  /** Node ID of moving piston rod attachment on deck or truss */
-  targetId: string;
-  /** Hard mechanical lower stroke limit (meters) */
-  minLength: number;
-  /** Hard mechanical upper stroke limit (meters) */
-  maxLength: number;
-  /** Starting actuator length at t = 0 (meters, defaults to initial node distance) */
-  retractedLength?: number;
-  /** Target actuator length when fully actuated (meters) */
-  extendedLength: number;
-  /** Delay after simulation start before actuator begins moving (seconds) */
-  startTime: number;
-  /** Travel duration for a full stroke (seconds) */
-  duration: number;
-  /** Optional pause at extended position before retracting (seconds) */
-  holdDuration?: number;
-  /** If true, actuator retracts back to retractedLength after holding */
-  cycle?: boolean;
-  /** Maximum axial force before hydraulic overload (Newtons) */
-  maxForce: number;
-  /** XPBD compliance (inverse stiffness); smaller = stiffer hydraulic cylinder */
-  compliance?: number;
-  /** Optional counterweight mass (kg) reducing effective lifting load */
-  counterweightKg?: number;
-  /** Optional control mode: 'auto' follows timeline, 'manual' responds to player controls */
-  controlMode?: 'auto' | 'manual';
-  /** Optional initial manual target position (0..1) */
-  manualTarget?: number;
-  /** Optional max stroke speed (m/s) for smooth manual movement */
-  maxSpeed?: number;
-  /** True when actuator belongs to a fixed level mechanism and cannot be erased */
-  locked?: boolean;
-  /** Optional build category for player-placed actuators */
-  hydraulicCategory?: 'cylinder' | 'support';
-}
-
-export type HydraulicMode =
-  | 'disabled'
-  | 'optional'
-  | 'limited'
-  | 'preplaced'
-  | 'required'
-  | 'puzzle';
-
-export interface PivotDef {
-  nodeId: string;
-  kind: 'hinge' | 'trunnion' | 'guide';
-  label?: string;
-}
-
-export interface MovableDeckDef {
-  id: string;
-  memberIds: string[];
-  pivotNodeId?: string;
-  kind: 'lift' | 'bascule' | 'swing';
-  label?: string;
-  counterweight?: { nodeId: string; mass: number };
-}
-
 export type WaterMode = 'static' | 'flood' | 'drain' | 'lock' | 'tide';
 
 export interface DynamicWaterConfig {
@@ -361,7 +281,6 @@ export type SpecialBadgeKind =
   | 'landmark'
   | 'stars'
   | 'arch'
-  | 'hydraulic'
   | 'flood'
   | 'lock'
   | 'viaduct';
@@ -432,24 +351,6 @@ export interface LevelDef {
   waterDecor?: WaterDecorType;
   /** Optional collectible golden star checkpoints along the crossing */
   bonusStars?: BonusStar[];
-  /** Optional hydraulic actuators (separate mechanism system) */
-  hydraulics?: HydraulicActuatorDef[];
-  /** Whether hydraulics are enabled/available in this level (defaults from hydraulicMode) */
-  hydraulicEnabled?: boolean;
-  /** Whether hydraulics are required to solve this level */
-  hydraulicRequired?: boolean;
-  /** Strategic hydraulic availability mode for this level */
-  hydraulicMode?: HydraulicMode;
-  /** Maximum number of player-placed hydraulic cylinders/supports (undefined = unlimited when allowed) */
-  maxHydraulicCylinders?: number;
-  /** Fixed pre-placed hydraulic actuators that cannot be removed or replaced by the player */
-  preplacedHydraulics?: HydraulicActuatorDef[];
-  /** Whether the player may place additional hydraulic actuators in build mode */
-  hydraulicPlacementAllowed?: boolean;
-  /** Optional mechanical pivot / hinge definitions */
-  pivots?: PivotDef[];
-  /** Optional movable bridge deck metadata for visual & physics distinction */
-  movableDecks?: MovableDeckDef[];
   /** Optional dynamic water level & flow configuration */
   waterConfig?: DynamicWaterConfig;
   /** Optional archetype label */
@@ -488,8 +389,6 @@ export interface SimNode {
   invMass: number;
   fixed: boolean;
   anchorKind?: 'road' | 'rock' | 'tower';
-  isPivot?: boolean;
-  guideX?: number;
 }
 
 export interface SimMember {
@@ -499,7 +398,6 @@ export interface SimMember {
   material: MaterialType;
   restLength: number;
   broken: boolean;
-  movable?: boolean;
   /** Signed axial force in Newtons (+ tension, - compression) */
   force: number;
   /** Normalized stress 0..1+ (smoothed for display) */
@@ -510,36 +408,6 @@ export interface SimMember {
   overloadTime: number;
   /** Current raw strain ratio */
   strain: number;
-}
-
-export type HydraulicPhase = 'idle' | 'extending' | 'holding' | 'retracting' | 'failed';
-
-export interface SimHydraulic {
-  def: HydraulicActuatorDef;
-  aIndex: number;
-  bIndex: number;
-  startLength: number;
-  currentTargetLength: number;
-  actualLength: number;
-  /** Normalized stroke position 0 (start/retracted) .. 1 (extended) */
-  position: number;
-  /** Axial thrust/pull force in Newtons (+ pulling, - pushing) */
-  force: number;
-  /** Effective load ratio |force| / maxForce (accounting for counterweight) */
-  loadRatio: number;
-  /** Peak load ratio recorded during simulation */
-  peakLoadRatio: number;
-  /** Extension velocity (m/s) */
-  velocity: number;
-  phase: HydraulicPhase;
-  overloadTime: number;
-  failed: boolean;
-  /** Active control mode during simulation */
-  controlMode: 'auto' | 'manual';
-  /** Normalized manual target position (0..1) when controlMode === 'manual' */
-  manualTarget: number;
-  /** Temporary elastic/yielding sag offset (meters) under overload */
-  sagOffset: number;
 }
 
 export interface SimWheel {
@@ -577,8 +445,6 @@ export interface SimVehicle {
 
 export type SimEvent =
   | { type: 'break'; x: number; y: number; material: MaterialType; force: number }
-  | { type: 'hydraulic_overload'; id: string; x: number; y: number; force: number }
-  | { type: 'hydraulic_phase'; id: string; phase: HydraulicPhase }
   | { type: 'splash'; x: number; y: number; intensity: number }
   | { type: 'star'; x: number; y: number }
   | { type: 'goal'; x: number; y: number; vehicleId: string }
@@ -589,8 +455,6 @@ export interface SimState {
   levelId: string;
   nodes: SimNode[];
   members: SimMember[];
-  hydraulics: SimHydraulic[];
-  pivots: PivotDef[];
   vehicles: SimVehicle[];
   terrainSegments: TerrainSegment[];
   baseWaterLevel: number;
@@ -608,8 +472,6 @@ export interface SimState {
   failReason?: 'water' | 'flipped' | 'stalled';
   brokenCount: number;
   maxStress: number;
-  maxHydraulicLoad: number;
-  hydraulicPositionAvg: number;
   vehiclesArrived: number;
   /** Pending events emitted during last step */
   events: SimEvent[];
@@ -626,25 +488,6 @@ export interface SavedData {
   progress: Record<string, LevelProgress>;
   blueprints: Record<string, BlueprintData>;
   muted: boolean;
-}
-
-export interface HudHydraulicItem {
-  id: string;
-  label: string;
-  kind: HydraulicKind;
-  length: number;
-  minLength: number;
-  maxLength: number;
-  retractedLength: number;
-  extendedLength: number;
-  position: number;
-  targetPosition: number;
-  loadRatio: number;
-  phase: HydraulicPhase;
-  failed: boolean;
-  sagging: boolean;
-  controlMode: 'auto' | 'manual';
-  isSupport: boolean;
 }
 
 export interface HudSnapshot {
@@ -687,33 +530,7 @@ export interface HudSnapshot {
   waterMode?: WaterMode;
   /** Positive when water has risen above baseLevel */
   waterRiseMeters: number;
-  /** Number of active hydraulic actuators in this level */
-  hydraulicCount: number;
-  /** Strategic hydraulic mode configured for this level */
-  hydraulicMode: HydraulicMode;
-  /** Whether hydraulics are available in this level */
-  hydraulicEnabled: boolean;
-  /** Whether hydraulics are required to solve this level */
-  hydraulicRequired: boolean;
-  /** Whether the player is allowed to place new hydraulic parts */
-  hydraulicPlacementAllowed: boolean;
-  /** Max player-placed hydraulic parts (null = unlimited) */
-  maxHydraulicCylinders: number | null;
-  /** Current number of player-placed (unlocked) hydraulic parts */
-  placedHydraulicCount: number;
-  /** Number of fixed pre-placed (locked) level hydraulic parts */
-  preplacedHydraulicCount: number;
-  /** Compact German label describing this level's hydraulic mode */
-  hydraulicModeLabel: string;
-  /** Average hydraulic position 0..1 */
-  hydraulicPosition: number;
-  /** Peak/current hydraulic load ratio 0..1+ */
-  hydraulicLoad: number;
-  hydraulicPhase?: HydraulicPhase;
-  hydraulicOverloaded: boolean;
-  /** Per-actuator live telemetry and interactive control state */
-  hydraulics: HudHydraulicItem[];
-  /** Concise critical warning message if deck/hydraulics/water are critical */
+  /** Concise critical warning message if deck/water are critical */
   criticalWarning: string | null;
   /** Camera zoom percentage (100 = fit) */
   zoomPct: number;

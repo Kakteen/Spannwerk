@@ -1,11 +1,3 @@
-import {
-  getHydraulicLevelById,
-  getHydraulicLevelByIndex,
-  HYDRAULIC_LEVEL_BASE_INDEX,
-  HYDRAULIC_LEVEL_COUNT,
-  HYDRAULIC_LEVELS,
-  isHydraulicLevelIndex,
-} from './hydraulicLevels';
 import { generateExtraLevels, LEVEL_CHAPTERS } from './levelGenerator';
 import { sampleTerrainY } from './physics';
 import { SECRET_LEVEL, SECRET_LEVEL_ID, SECRET_LEVEL_INDEX } from './secretLevel';
@@ -13,10 +5,6 @@ import { BlueprintData, getLevelSeason, LevelDef, MaterialType, NodeData, SEASON
 
 export {
   getLevelSeason,
-  HYDRAULIC_LEVEL_BASE_INDEX,
-  HYDRAULIC_LEVEL_COUNT,
-  HYDRAULIC_LEVELS,
-  isHydraulicLevelIndex,
   LEVEL_CHAPTERS,
   SEASONS,
   SECRET_LEVEL,
@@ -40,28 +28,18 @@ function deepFreeze<T>(value: T): T {
 
 export function getLevelByIndex(index: number): LevelDef {
   if (index === SECRET_LEVEL_INDEX) return SECRET_LEVEL;
-  const hyd = getHydraulicLevelByIndex(index);
-  if (hyd) return hyd;
   const clamped = Math.max(0, Math.min(LEVELS.length - 1, index));
   return LEVELS[clamped];
 }
 
 export function getLevelByNumber(levelNumber: number): LevelDef | undefined {
   if (levelNumber === -1) return SECRET_LEVEL;
-  if (
-    levelNumber >= HYDRAULIC_LEVEL_BASE_INDEX + 1 &&
-    levelNumber <= HYDRAULIC_LEVEL_BASE_INDEX + HYDRAULIC_LEVEL_COUNT
-  ) {
-    return HYDRAULIC_LEVELS[levelNumber - HYDRAULIC_LEVEL_BASE_INDEX - 1];
-  }
   if (!Number.isInteger(levelNumber) || levelNumber < 1 || levelNumber > LEVELS.length) return undefined;
   return LEVELS[levelNumber - 1];
 }
 
 export function getLevelById(id: string): LevelDef | undefined {
   if (id === SECRET_LEVEL_ID) return SECRET_LEVEL;
-  const hyd = getHydraulicLevelById(id);
-  if (hyd) return hyd;
   return LEVELS.find((l) => l.id === id);
 }
 
@@ -1041,11 +1019,6 @@ const FINAL_LEVELS: LevelDef[] = LEVELS.map((lvl, idx) => {
     levelNumber: idx + 1,
     goalY,
     vehicles,
-    hydraulicMode: lvl.hydraulicMode ?? 'disabled',
-    hydraulicEnabled: lvl.hydraulicEnabled ?? false,
-    hydraulicRequired: lvl.hydraulicRequired ?? false,
-    hydraulicPlacementAllowed: lvl.hydraulicPlacementAllowed ?? false,
-    maxHydraulicCylinders: lvl.maxHydraulicCylinders ?? 0,
   };
 });
 

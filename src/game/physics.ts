@@ -1,11 +1,8 @@
 import { MATERIALS } from './materials';
-import { getLevelHydraulicPolicy, getPreplacedHydraulics } from './rules';
 import {
   BlueprintData,
   DynamicWaterConfig,
-  HydraulicPhase,
   LevelDef,
-  SimHydraulic,
   SimMember,
   SimNode,
   SimState,
@@ -24,9 +21,6 @@ const WATER_DRAG = 0.94;
 const MAX_NODE_SPEED = 38;
 const OVERLOAD_GRACE_TIME = 0.05; // seconds before member fracture at 100% stress
 const INSTANT_BREAK_STRESS = 1.65;
-const HYDRAULIC_DEFAULT_COMPLIANCE = 0.00000018;
-const HYDRAULIC_OVERLOAD_GRACE = 0.35; // seconds before actuator overload trip
-const HYDRAULIC_INSTANT_FAIL = 1.95;
 
 function smoothstep(t: number): number {
   const c = Math.max(0, Math.min(1, t));
@@ -148,117 +142,6 @@ export function evaluateWaterLevel(
   };
 }
 
-function getHydraulicSpan(h: SimHydraulic): { startLen: number; endLen: number } {
-  const { minLength, maxLength, extendedLength } = h.def;
-  const startLen = Math.max(minLength, Math.min(maxLength, h.startLength));
-  const endLen = Math.max(minLength, Math.min(maxLength, extendedLength));
-  return { startLen, endLen };
-}
-
-/**
- * Switches one or all hydraulic actuators to manual mode and smoothly targets `target01` (0..1).
- * The solver slew-rate limits actual cylinder travel per substep so motion stays fluid and jerk-free.
- */
-export function setHydraulicTarget(
-  sim: SimState,
-  id: string | 'all',
-  target01: number
-): boolean {
-  const clamped = Math.max(0, Math.min(1, target01));
-  let changed = false;
-  for (const h of sim.hydraulics) {
-    if (id !== 'all' && h.def.id !== id) continue;
-    if (h.failed) continue;
-    h.controlMode = 'manual';
-    h.manualTarget = clamped;
-    changed = true;
-  }
-  return changed;
-}
-
-/**
- * Returns one or all hydraulic actuators to automatic timeline mode.
- */
-export function resetHydraulicAuto(sim: SimState, id: string | 'all' = 'all'): void {
-  for (const h of sim.hydraulics) {
-    if (id !== 'all' && h.def.id !== id) continue;
-    if (h.failed) continue;
-    h.controlMode = 'auto';
-  }
-}
-
-function evaluateHydraulicTarget(
-  h: SimHydraulic,
-  t: number,
-  subDt: number = 0
-): { targetLen: number; position: number; phase: HydraulicPhase } {
-  const { startTime, duration, holdDuration = 0, cycle = false } = h.def;
-  const { startLen, endLen } = getHydraulicSpan(h);
-  const dur = Math.max(0.15, duration);
-  const span = endLen - startLen;
-
-  if (h.failed) {
-    return { targetLen: h.actualLength, position: h.position, phase: 'failed' };
-  }
-
-  // Manual live control: smooth slew-rate limited stroke toward manualTarget
-  if (h.controlMode === 'manual') {
-    const desiredLen = startLen + span * h.manualTarget;
-    const defaultSpeed = Math.max(0.55, Math.abs(span) / Math.max(0.45, dur));
-    const maxSpeed = h.def.maxSpeed ?? defaultSpeed;
-    let nextLen = h.currentTargetLength;
-    if (subDt > 0) {
-      const diff = desiredLen - nextLen;
-      const maxStep = maxSpeed * subDt;
-      if (Math.abs(diff) <= maxStep) {
-        nextLen = desiredLen;
-      } else {
-        nextLen += Math.sign(diff) * maxStep;
-      }
-    }
-    const pos = Math.abs(span) < 1e-4 ? h.manualTarget : Math.max(0, Math.min(1, (nextLen - startLen) / span));
-    const moving = Math.abs(desiredLen - nextLen) > 0.008;
-    let phase: HydraulicPhase = 'holding';
-    if (moving) {
-      const extending = (desiredLen - nextLen) * (span >= 0 ? 1 : -1) > 0;
-      phase = extending ? 'extending' : 'retracting';
-    } else if (pos <= 0.01) {
-      phase = 'idle';
-    }
-    return { targetLen: nextLen, position: pos, phase };
-  }
-
-  if (t < startTime) {
-    return { targetLen: startLen, position: 0, phase: 'idle' };
-  }
-
-  const elapsed = t - startTime;
-  if (elapsed <= dur) {
-    const p = smoothstep(elapsed / dur);
-    return {
-      targetLen: startLen + span * p,
-      position: p,
-      phase: 'extending',
-    };
-  }
-
-  if (!cycle || elapsed <= dur + holdDuration) {
-    return { targetLen: endLen, position: 1, phase: 'holding' };
-  }
-
-  const retElapsed = elapsed - dur - holdDuration;
-  if (retElapsed <= dur) {
-    const p = 1 - smoothstep(retElapsed / dur);
-    return {
-      targetLen: startLen + span * p,
-      position: p,
-      phase: 'retracting',
-    };
-  }
-
-  return { targetLen: startLen, position: 0, phase: 'idle' };
-}
-
 function createWheel(x: number, y: number, spec: VehicleSpec): SimWheel {
   const halfMass = spec.mass * 0.5;
   return {
@@ -278,20 +161,6 @@ function createWheel(x: number, y: number, spec: VehicleSpec): SimWheel {
 
 export function createSimulation(level: LevelDef, blueprint: BlueprintData): SimState {
   const idToIndex = new Map<string, number>();
-  const pivotIds = new Set((level.pivots ?? []).map((p) => p.nodeId));
-  const movableMemberIds = new Set<string>();
-  for (const md of level.movableDecks ?? []) {
-    for (const mid of md.memberIds) movableMemberIds.add(mid);
-  }
-  const counterweightByNode = new Map<string, number>();
-  for (const md of level.movableDecks ?? []) {
-    if (md.counterweight) {
-      counterweightByNode.set(
-        md.counterweight.nodeId,
-        (counterweightByNode.get(md.counterweight.nodeId) ?? 0) + md.counterweight.mass
-      );
-    }
-  }
 
   const nodes: SimNode[] = blueprint.nodes.map((n, i) => {
     idToIndex.set(n.id, i);
@@ -306,12 +175,10 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
       invMass: 0,
       fixed: n.fixed,
       anchorKind: n.anchorKind,
-      isPivot: Boolean(n.isPivot || pivotIds.has(n.id)),
-      guideX: n.guideX,
     };
   });
 
-  // Compute node masses from connected member lengths & densities (+ optional extra/counterweight masses)
+  // Compute node masses from connected member lengths & densities
   const nodeMass = new Array<number>(nodes.length).fill(0);
   const members: SimMember[] = [];
 
@@ -336,7 +203,6 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
       material: m.material,
       restLength,
       broken: false,
-      movable: Boolean(m.movable || movableMemberIds.has(m.id)),
       force: 0,
       stress: 0,
       peakStress: 0,
@@ -346,67 +212,13 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
   }
 
   for (let i = 0; i < nodes.length; i++) {
-    const bpNode = blueprint.nodes[i];
-    const extra = (bpNode.extraMass ?? 0) + (counterweightByNode.get(bpNode.id) ?? 0);
     if (nodes[i].fixed) {
       nodes[i].invMass = 0;
     } else {
       // Minimum gusset joint mass keeps unloaded dangling nodes rock-stable
-      const totalMass = Math.max(20, nodeMass[i] + 12 + extra);
+      const totalMass = Math.max(20, nodeMass[i] + 12);
       nodes[i].invMass = 1 / totalMass;
     }
-  }
-
-  // Initialize real hydraulic actuators while strictly enforcing the level's hydraulic policy
-  const hydPolicy = getLevelHydraulicPolicy(level);
-  const hydraulics: SimHydraulic[] = [];
-  const seenHydIds = new Set<string>();
-  const levelFixedDefs = hydPolicy.enabled ? getPreplacedHydraulics(level) : [];
-  const levelFixedIds = new Set(levelFixedDefs.map((h) => h.id));
-  const allowedDefs = [...levelFixedDefs];
-  if (hydPolicy.enabled && hydPolicy.placementAllowed) {
-    let playerCount = 0;
-    for (const bh of blueprint.hydraulics ?? []) {
-      if (levelFixedIds.has(bh.id) || bh.locked) continue;
-      if (hydPolicy.maxCylinders !== null && playerCount >= hydPolicy.maxCylinders) break;
-      allowedDefs.push(bh);
-      playerCount++;
-    }
-  }
-  for (const hDef of allowedDefs) {
-    if (seenHydIds.has(hDef.id)) continue;
-    seenHydIds.add(hDef.id);
-    const aIndex = idToIndex.get(hDef.anchorId);
-    const bIndex = idToIndex.get(hDef.targetId);
-    if (aIndex === undefined || bIndex === undefined || aIndex === bIndex) continue;
-    const na = nodes[aIndex];
-    const nb = nodes[bIndex];
-    const initialDist = Math.hypot(nb.x - na.x, nb.y - na.y);
-    const startLen = Math.max(
-      hDef.minLength,
-      Math.min(hDef.maxLength, hDef.retractedLength ?? initialDist)
-    );
-    const mode = hDef.controlMode ?? 'auto';
-    const initialManualTarget = Math.max(0, Math.min(1, hDef.manualTarget ?? 0));
-    hydraulics.push({
-      def: hDef,
-      aIndex,
-      bIndex,
-      startLength: startLen,
-      currentTargetLength: startLen,
-      actualLength: initialDist,
-      position: 0,
-      force: 0,
-      loadRatio: 0,
-      peakLoadRatio: 0,
-      velocity: 0,
-      phase: 'idle',
-      overloadTime: 0,
-      failed: false,
-      controlMode: mode,
-      manualTarget: initialManualTarget,
-      sagOffset: 0,
-    });
   }
 
   const leftY = level.elevation?.leftY ?? 0;
@@ -461,8 +273,6 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     levelId: level.id,
     nodes,
     members,
-    hydraulics,
-    pivots: level.pivots ?? [],
     vehicles,
     terrainSegments: level.terrainSegments,
     baseWaterLevel,
@@ -479,8 +289,6 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     status: 'running',
     brokenCount: 0,
     maxStress: 0,
-    maxHydraulicLoad: 0,
-    hydraulicPositionAvg: hydraulics.length > 0 ? 0 : 1,
     vehiclesArrived: 0,
     events: [],
   };
@@ -521,7 +329,7 @@ function solveWheelOnSegment(
   const ux = nx / dist;
   const uy = ny / dist;
 
-  // Compute upward-facing segment normal so steep sloped & bascule decks collide accurately
+  // Compute upward-facing segment normal so steep sloped decks collide accurately
   const len = Math.sqrt(lenSq);
   let tx = abx / len;
   let ty = aby / len;
@@ -551,7 +359,7 @@ function solveWheelOnSegment(
     applyToEndpoints(ux * pushA, uy * pushA, ux * pushB, uy * pushB);
   }
 
-  // Match vertical motion of lifting/bascule bridge decks tightly so wheels never slip through rising platforms
+  // Match vertical motion of moving decks tightly so wheels never slip through rising platforms
   if (surfaceVy < -0.05 && wheel.vy > surfaceVy) {
     wheel.vy = wheel.vy * 0.25 + surfaceVy * 0.75;
   } else if (surfaceVy > 0.05 && wheel.vy < surfaceVy && normalDot > 0.5) {
@@ -626,8 +434,6 @@ export function stepSimulation(
   // Per-substep Lagrange multiplier accumulators for exact axial forces (Newtons)
   const lambdas = new Float64Array(sim.members.length);
   const stepMaxForce = new Float64Array(sim.members.length);
-  const hLambdas = new Float64Array(sim.hydraulics.length);
-  const hStepMaxForce = new Float64Array(sim.hydraulics.length);
 
   const gravity = GRAVITY * (sim.gravityScale ?? 1);
   const currentWind = sim.wind
@@ -637,15 +443,6 @@ export function stepSimulation(
 
   for (let s = 0; s < SUBSTEPS; s++) {
     lambdas.fill(0);
-    hLambdas.fill(0);
-    const subTime = sim.time + (s + 1) * subDt;
-
-    // Update hydraulic actuator target lengths for this substep (accounting for smooth manual slew & overload sag)
-    for (let hi = 0; hi < sim.hydraulics.length; hi++) {
-      const h = sim.hydraulics[hi];
-      const evalH = evaluateHydraulicTarget(h, subTime, subDt);
-      h.currentTargetLength = evalH.targetLen;
-    }
 
     // 1. Integrate free bridge nodes (semi-implicit symplectic / XPBD prediction)
     for (let i = 0; i < sim.nodes.length; i++) {
@@ -741,53 +538,6 @@ export function stepSimulation(
         }
       }
 
-      // 3a-bis. Hydraulic actuator length constraints (real force transmission!)
-      for (let hi = 0; hi < sim.hydraulics.length; hi++) {
-        const h = sim.hydraulics[hi];
-        if (h.failed) continue;
-        const a = sim.nodes[h.aIndex];
-        const b = sim.nodes[h.bIndex];
-        const wSum = a.invMass + b.invMass;
-        if (wSum === 0) continue;
-
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist < 1e-7) continue;
-
-        const effectiveTarget = Math.max(
-          h.def.minLength,
-          Math.min(h.def.maxLength, h.currentTargetLength - h.sagOffset)
-        );
-        const C = dist - effectiveTarget;
-        const compliance = h.def.compliance ?? HYDRAULIC_DEFAULT_COMPLIANCE;
-        const alpha = compliance / subDtSq;
-        const deltaLambda = (-C - alpha * hLambdas[hi]) / (wSum + alpha);
-        hLambdas[hi] += deltaLambda;
-
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const px = deltaLambda * nx;
-        const py = deltaLambda * ny;
-
-        if (!a.fixed) {
-          a.x -= a.invMass * px;
-          a.y -= a.invMass * py;
-        }
-        if (!b.fixed) {
-          b.x += b.invMass * px;
-          b.y += b.invMass * py;
-        }
-      }
-
-      // 3a-ter. Vertical guide rail constraints for hydraulic lift tower decks
-      for (let i = 0; i < sim.nodes.length; i++) {
-        const n = sim.nodes[i];
-        if (!n.fixed && n.guideX !== undefined) {
-          n.x = n.guideX;
-        }
-      }
-
       // 3b. Vehicle wheelbase distance constraints & wheel-road contacts
       for (let vi = 0; vi < sim.vehicles.length; vi++) {
         const v = sim.vehicles[vi];
@@ -835,7 +585,7 @@ export function stepSimulation(
             );
           }
 
-          // Intact road members (including hydraulically moving decks!)
+          // Intact road members
           for (let mi = 0; mi < sim.members.length; mi++) {
             const m = sim.members[mi];
             if (m.broken || m.material !== 'road') continue;
@@ -913,21 +663,13 @@ export function stepSimulation(
       }
     }
 
-    // 5. Track peak member & hydraulic axial forces in this substep
+    // 5. Track peak member axial forces in this substep
     for (let i = 0; i < sim.members.length; i++) {
       const m = sim.members[i];
       if (m.broken) continue;
       const f = -lambdas[i] / subDtSq;
       if (Math.abs(f) > Math.abs(stepMaxForce[i])) {
         stepMaxForce[i] = f;
-      }
-    }
-    for (let hi = 0; hi < sim.hydraulics.length; hi++) {
-      const h = sim.hydraulics[hi];
-      if (h.failed) continue;
-      const f = -hLambdas[hi] / subDtSq;
-      if (Math.abs(f) > Math.abs(hStepMaxForce[hi])) {
-        hStepMaxForce[hi] = f;
       }
     }
   }
@@ -983,70 +725,6 @@ export function stepSimulation(
     }
   }
   sim.maxStress = Math.max(sim.maxStress, frameMaxStress);
-
-  // 6b. Update hydraulic actuator telemetry, counterweight load relief & overload protection
-  let hPosSum = 0;
-  let frameMaxHLoad = 0;
-  for (let hi = 0; hi < sim.hydraulics.length; hi++) {
-    const h = sim.hydraulics[hi];
-    const a = sim.nodes[h.aIndex];
-    const b = sim.nodes[h.bIndex];
-    const prevLen = h.actualLength;
-    const curLen = Math.hypot(b.x - a.x, b.y - a.y);
-    h.actualLength = curLen;
-    h.velocity = (curLen - prevLen) / Math.max(1e-4, dt);
-
-    const prevPhase = h.phase;
-    const evalH = evaluateHydraulicTarget(h, sim.time + dt, 0);
-    h.phase = evalH.phase;
-    h.position = evalH.position;
-    if (h.phase !== prevPhase) {
-      sim.events.push({ type: 'hydraulic_phase', id: h.def.id, phase: h.phase });
-    }
-
-    if (!h.failed) {
-      const rawForce = hStepMaxForce[hi];
-      const counterweightRelief = (h.def.counterweightKg ?? 0) * gravity;
-      const effectiveForceMag = Math.max(0, Math.abs(rawForce) - counterweightRelief * 0.5);
-      h.force = rawForce;
-      const rawLoad = effectiveForceMag / Math.max(1, h.def.maxForce);
-      h.loadRatio = h.loadRatio * 0.65 + rawLoad * 0.35;
-      if (rawLoad > h.peakLoadRatio) h.peakLoadRatio = rawLoad;
-      if (h.loadRatio > frameMaxHLoad) frameMaxHLoad = h.loadRatio;
-
-      // Controlled hydraulic sag/yielding when overloaded: cylinder compresses slightly under extreme load
-      if (rawLoad > 1.0 && rawForce < 0) {
-        const yieldRate = Math.min(1.4, (rawLoad - 1.0) * 1.1);
-        h.sagOffset = Math.min(0.65, h.sagOffset + yieldRate * dt);
-      } else if (rawLoad < 0.85 && h.sagOffset > 0) {
-        h.sagOffset = Math.max(0, h.sagOffset - 0.5 * dt);
-      }
-
-      if (allowBreak) {
-        if (rawLoad >= 1.0) {
-          h.overloadTime += dt;
-        } else {
-          h.overloadTime = Math.max(0, h.overloadTime - dt * 1.5);
-        }
-        if (h.overloadTime >= HYDRAULIC_OVERLOAD_GRACE || rawLoad >= HYDRAULIC_INSTANT_FAIL) {
-          h.failed = true;
-          h.phase = 'failed';
-          sim.brokenCount++;
-          sim.events.push({
-            type: 'hydraulic_overload',
-            id: h.def.id,
-            x: (a.x + b.x) * 0.5,
-            y: (a.y + b.y) * 0.5,
-            force: Math.abs(rawForce),
-          });
-        }
-      }
-    }
-    hPosSum += h.position;
-  }
-  sim.maxHydraulicLoad = Math.max(sim.maxHydraulicLoad, frameMaxHLoad);
-  sim.hydraulicPositionAvg =
-    sim.hydraulics.length > 0 ? hPosSum / sim.hydraulics.length : 1;
 
   // 7. Update derived vehicle chassis pose & evaluate win/fail
   let arrived = 0;

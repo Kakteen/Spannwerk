@@ -7,8 +7,7 @@ export type StarArchetype =
   | 'betweenTiers'
   | 'behindClimb'
   | 'lowerTier'
-  | 'upperTier'
-  | 'nearHydraulic';
+  | 'upperTier';
 
 export interface DifficultyMetrics {
   /** Normalized composite engineering difficulty score (0..100) */
@@ -31,8 +30,6 @@ export interface DifficultyMetrics {
   memberCount: number;
   /** Combined mass of all vehicles in the convoy (kg) */
   totalMassKg: number;
-  /** Whether the level features real hydraulic actuators */
-  hasHydraulics: boolean;
   /** Whether the level features dynamic rising/oscillating water */
   hasDynamicWater: boolean;
 }
@@ -42,7 +39,7 @@ export interface DifficultyMetrics {
  * - elevation delta between start & goal
  * - total vertical relief (high peaks & deep canyons)
  * - distance/position offset of bonus stars from the direct road line
- * - active obstacles (wind, ship clearance, ice, gravity, dynamic water, hydraulics, ruins)
+ * - active obstacles (wind, ship clearance, ice, gravity, dynamic water, ruins)
  * - bridge span length & structural member complexity
  * - total convoy vehicle tonnage
  */
@@ -74,7 +71,6 @@ export function computeLevelDifficultyMetrics(level: LevelDef): DifficultyMetric
   }
   const starOffsetAvg = stars.length > 0 ? starOffsetSum / stars.length : 0;
 
-  const hasHydraulics = (level.hydraulics?.length ?? 0) > 0;
   const hasDynamicWater = Boolean(level.waterConfig && level.waterConfig.mode !== 'static');
 
   let obstacleCount = 0;
@@ -83,8 +79,7 @@ export function computeLevelDifficultyMetrics(level: LevelDef): DifficultyMetric
   if (level.iceSurface) obstacleCount++;
   if (level.gravityScale !== undefined && Math.abs(level.gravityScale - 1) > 0.02) obstacleCount++;
   if (hasDynamicWater) obstacleCount++;
-  if (hasHydraulics) obstacleCount += Math.min(2, level.hydraulics!.length);
-  if (level.starterBlueprint && level.starterBlueprint.members.length > 0 && !hasHydraulics) obstacleCount++;
+  if (level.starterBlueprint && level.starterBlueprint.members.length > 0) obstacleCount++;
   if (elevationDelta >= 1.2) obstacleCount++;
 
   const memberCount = level.solution.members.length;
@@ -114,7 +109,6 @@ export function computeLevelDifficultyMetrics(level: LevelDef): DifficultyMetric
     span: Math.round(span * 100) / 100,
     memberCount,
     totalMassKg,
-    hasHydraulics,
     hasDynamicWater,
   };
 }
@@ -128,7 +122,6 @@ export interface CreativeStarParams {
   chapter: number;
   seed: number;
   count: number;
-  isHydraulic?: boolean;
   archetype?: string;
 }
 
@@ -140,7 +133,6 @@ const ARCHETYPE_LABELS: Record<StarArchetype, string> = {
   behindClimb: 'Steilwand',
   lowerTier: 'Unterdeck',
   upperTier: 'Oberdeck',
-  nearHydraulic: 'Hubplattform',
 };
 
 function roundHalf(n: number): number {
@@ -149,8 +141,8 @@ function roundHalf(n: number): number {
 
 /**
  * Generates reachable, creatively positioned bonus stars far above the roadway,
- * deep inside canyons (safely above water), behind steep climbs, between elevation
- * tiers, or near hydraulically movable platforms.
+ * deep inside canyons (safely above water), behind steep climbs, or between elevation
+ * tiers.
  */
 export function generateCreativeBonusStars(params: CreativeStarParams): BonusStar[] {
   const {
@@ -161,7 +153,6 @@ export function generateCreativeBonusStars(params: CreativeStarParams): BonusSta
     chapter,
     seed,
     count,
-    isHydraulic = false,
     archetype = '',
   } = params;
 
@@ -208,9 +199,8 @@ export function generateCreativeBonusStars(params: CreativeStarParams): BonusSta
   };
 
   // Choose complementary star archetypes so consecutive levels never feel identical
-  const pool: StarArchetype[] = isHydraulic
-    ? ['nearHydraulic', 'upperTier', 'canyonDeep', 'highApex', 'behindClimb']
-    : Math.abs(rightY - leftY) >= 1.6
+  const pool: StarArchetype[] =
+    Math.abs(rightY - leftY) >= 1.6
       ? ['betweenTiers', 'behindClimb', 'canyonDeep', 'cliffPeak', 'upperTier', 'lowerTier']
       : archetype === 'deepValley' || archetype === 'flood'
         ? ['canyonDeep', 'highApex', 'lowerTier', 'cliffPeak']
@@ -266,11 +256,6 @@ export function generateCreativeBonusStars(params: CreativeStarParams): BonusSta
         const frac = i % 2 === 0 ? -0.32 : 0.32;
         sx = halfSpan * frac;
         sy = deckYAt(sx) - highTarget;
-        break;
-      }
-      case 'nearHydraulic': {
-        sx = ((seed + i) % 3 - 1) * Math.min(2.8, halfSpan * 0.35);
-        sy = i === 0 ? deckYAt(sx) - highTarget * 0.9 : deckYAt(sx) + lowTarget * 0.85;
         break;
       }
     }

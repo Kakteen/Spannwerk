@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { computeCameraFit, computeLevelDifficultyMetrics } from './difficulty';
-import { HYDRAULIC_LEVELS, LEVELS } from './levels';
+import { LEVELS } from './levels';
 import { createSimulation, stepSimulation } from './physics';
 import { LevelDef } from './types';
 
@@ -43,7 +43,7 @@ test('extreme elevation differences scale progressively from early to late level
 });
 
 test('creative bonus stars remain reachable inside drivable slope envelope while preserving clear height differences', () => {
-  const allLevels = [...LEVELS, ...HYDRAULIC_LEVELS];
+  const allLevels = LEVELS;
   const withStars = allLevels.filter((l) => (l.bonusStars?.length ?? 0) > 0);
 
   assert.ok(withStars.length >= 60, `Expected >=60 levels with creative bonus stars, got ${withStars.length}`);
@@ -62,7 +62,6 @@ test('creative bonus stars remain reachable inside drivable slope envelope while
     const lowestWaterY = lvl.waterConfig
       ? Math.min(lvl.waterLevel, lvl.waterConfig.targetLevel)
       : lvl.waterLevel;
-    const isElevator = lvl.id === 'hyd_4';
 
     for (const s of lvl.bonusStars ?? []) {
       assert.ok(
@@ -78,26 +77,24 @@ test('creative bonus stars remain reachable inside drivable slope envelope while
         `${lvl.id} star (${s.x},${s.y}) too close to water level ${lowestWaterY}`
       );
 
-      if (!isElevator) {
-        // Horizontal reachability: star must sit between both shore anchors
-        if (roadAnchors.length >= 2) {
-          assert.ok(
-            s.x >= minX + 0.5 && s.x <= maxX - 0.5,
-            `${lvl.id} star x=${s.x} outside bridgeable span [${minX}, ${maxX}]`
-          );
-          // Slope reachability accounting for chassis center (~0.85m above road) and 1.75m pickup radius
-          const tRoad = Math.max(0, Math.min(1, (s.x - minX) / span));
-          const straightY = leftY + (rightY - leftY) * tRoad;
-          const runL = Math.max(1.0, s.x - minX);
-          const runR = Math.max(1.0, maxX - s.x);
-          const targetRoadY = s.y < straightY ? s.y + 1.4 : s.y;
-          const slopeL = Math.abs(targetRoadY - leftY) / runL;
-          const slopeR = Math.abs(targetRoadY - rightY) / runR;
-          assert.ok(
-            Math.max(slopeL, slopeR) <= 0.46,
-            `${lvl.id} star (${s.x},${s.y}) too steep to reach: slopeL=${slopeL.toFixed(2)}, slopeR=${slopeR.toFixed(2)}`
-          );
-        }
+      // Horizontal reachability: star must sit between both shore anchors
+      if (roadAnchors.length >= 2) {
+        assert.ok(
+          s.x >= minX + 0.5 && s.x <= maxX - 0.5,
+          `${lvl.id} star x=${s.x} outside bridgeable span [${minX}, ${maxX}]`
+        );
+        // Slope reachability accounting for chassis center (~0.85m above road) and 1.75m pickup radius
+        const tRoad = Math.max(0, Math.min(1, (s.x - minX) / span));
+        const straightY = leftY + (rightY - leftY) * tRoad;
+        const runL = Math.max(1.0, s.x - minX);
+        const runR = Math.max(1.0, maxX - s.x);
+        const targetRoadY = s.y < straightY ? s.y + 1.4 : s.y;
+        const slopeL = Math.abs(targetRoadY - leftY) / runL;
+        const slopeR = Math.abs(targetRoadY - rightY) / runR;
+        assert.ok(
+          Math.max(slopeL, slopeR) <= 0.46,
+          `${lvl.id} star (${s.x},${s.y}) too steep to reach: slopeL=${slopeL.toFixed(2)}, slopeR=${slopeR.toFixed(2)}`
+        );
       }
 
       const t = Math.max(0, Math.min(1, (s.x - minX) / span));

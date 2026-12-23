@@ -1,9 +1,6 @@
-import { HYDRAULIC_SPECS, MATERIALS } from './materials';
+import { MATERIALS } from './materials';
 import {
   BlueprintData,
-  HydraulicActuatorDef,
-  HydraulicMode,
-  HydraulicToolType,
   LevelDef,
   MaterialType,
   MemberData,
@@ -55,11 +52,6 @@ export function calculateMemberCost(length: number, material: MaterialType): num
   return Math.round(length * MATERIALS[material].costPerMeter);
 }
 
-export function calculateHydraulicCost(length: number, tool: HydraulicToolType = 'hydraulic'): number {
-  const spec = HYDRAULIC_SPECS[tool];
-  return Math.round(spec.baseCost + length * spec.costPerMeter);
-}
-
 export function calculateBridgeCost(blueprint: BlueprintData): number {
   const nodeMap = new Map<string, NodeData>();
   for (const n of blueprint.nodes) nodeMap.set(n.id, n);
@@ -71,15 +63,6 @@ export function calculateBridgeCost(blueprint: BlueprintData): number {
     if (!a || !b) continue;
     total += calculateMemberCost(distance(a, b), m.material);
   }
-  for (const h of blueprint.hydraulics ?? []) {
-    if (h.locked) continue;
-    const a = nodeMap.get(h.anchorId);
-    const b = nodeMap.get(h.targetId);
-    if (!a || !b) continue;
-    const tool: HydraulicToolType =
-      h.hydraulicCategory === 'support' || h.kind === 'support' ? 'hydraulicSupport' : 'hydraulic';
-    total += calculateHydraulicCost(distance(a, b), tool);
-  }
   return total;
 }
 
@@ -87,206 +70,7 @@ export interface MemberValidation {
   ok: boolean;
   length: number;
   cost: number;
-  reason?:
-    | 'too-short'
-    | 'too-long'
-    | 'duplicate'
-    | 'same-node'
-    | 'disabled'
-    | 'placement-locked'
-    | 'limit-reached';
-}
-
-export interface HydraulicLevelPolicy {
-  mode: HydraulicMode;
-  enabled: boolean;
-  required: boolean;
-  placementAllowed: boolean;
-  /** Max player-placed unlocked hydraulics; null means unlimited */
-  maxCylinders: number | null;
-  preplacedCount: number;
-  label: string;
-  shortLabel: string;
-  description: string;
-}
-
-export function getPreplacedHydraulics(level: LevelDef): HydraulicActuatorDef[] {
-  const result: HydraulicActuatorDef[] = [];
-  const seen = new Set<string>();
-  const source = [
-    ...(level.hydraulics ?? []),
-    ...(level.preplacedHydraulics ?? []),
-  ];
-  for (const h of source) {
-    if (seen.has(h.id)) continue;
-    seen.add(h.id);
-    result.push({ ...h, locked: true });
-  }
-  return result;
-}
-
-export function getLevelHydraulicPolicy(level: LevelDef): HydraulicLevelPolicy {
-  const preplaced = getPreplacedHydraulics(level);
-  let mode: HydraulicMode;
-  if (level.hydraulicMode) {
-    mode = level.hydraulicMode;
-  } else if (level.hydraulicEnabled === false) {
-    mode = 'disabled';
-  } else if (preplaced.length > 0) {
-    mode = level.hydraulicRequired ? 'required' : 'preplaced';
-  } else {
-    mode = 'disabled';
-  }
-
-  const enabled = mode !== 'disabled' && level.hydraulicEnabled !== false;
-  const required = enabled
-    ? (level.hydraulicRequired ?? (mode === 'required' || mode === 'preplaced' || mode === 'puzzle'))
-    : false;
-  const placementAllowed = enabled
-    ? (level.hydraulicPlacementAllowed ?? (mode === 'optional' || mode === 'limited' || mode === 'required'))
-    : false;
-
-  let maxCylinders: number | null;
-  if (!enabled || !placementAllowed) {
-    maxCylinders = 0;
-  } else if (level.maxHydraulicCylinders !== undefined) {
-    maxCylinders = Math.max(0, level.maxHydraulicCylinders);
-  } else if (mode === 'limited') {
-    maxCylinders = 1;
-  } else {
-    maxCylinders = null;
-  }
-
-  let label = 'Ohne Hydraulik';
-  let shortLabel = 'Ohne Hydr.';
-  let description = 'In diesem Level ist keine Hydraulik erlaubt.';
-  if (enabled) {
-    switch (mode) {
-      case 'required':
-        label = 'Hydraulik-Pflicht';
-        shortLabel = 'Pflicht';
-        description =
-          placementAllowed && maxCylinders !== null && maxCylinders > 0
-            ? `Hydraulik erforderlich · max. ${maxCylinders} eigene`
-            : 'Ohne Hydraulik nicht lösbar.';
-        break;
-      case 'preplaced':
-        label = 'Hydraulik-Vorgabe';
-        shortLabel = 'Vorgabe';
-        description = `${preplaced.length} feste Hydraulik-Bauteile vorgegeben.`;
-        break;
-      case 'limited':
-        label = `Hydraulik-Limit (${maxCylinders ?? '∞'})`;
-        shortLabel = `Limit ${maxCylinders ?? '∞'}`;
-        description =
-          maxCylinders !== null
-            ? `Maximal ${maxCylinders} eigene Hydraulik-Bauteile.`
-            : 'Begrenzte Hydraulik verfügbar.';
-        break;
-      case 'optional':
-        label = 'Hydraulik optional';
-        shortLabel = 'Optional';
-        description = 'Auch klassisch ohne Hydraulik lösbar.';
-        break;
-      case 'puzzle':
-        label = 'Hydraulik-Rätsel';
-        shortLabel = 'Rätsel';
-        description = 'Feste Hydraulik richtig steuern und timen.';
-        break;
-      default:
-        break;
-    }
-  }
-
-  return {
-    mode,
-    enabled,
-    required,
-    placementAllowed,
-    maxCylinders,
-    preplacedCount: preplaced.length,
-    label,
-    shortLabel,
-    description,
-  };
-}
-
-export function countPlayerHydraulics(blueprint: BlueprintData): number {
-  return (blueprint.hydraulics ?? []).filter((h) => !h.locked).length;
-}
-
-export function canPlaceHydraulic(
-  level: LevelDef,
-  blueprint: BlueprintData
-): {
-  ok: boolean;
-  remaining: number | null;
-  reason?: 'disabled' | 'placement-locked' | 'limit-reached';
-} {
-  const policy = getLevelHydraulicPolicy(level);
-  if (!policy.enabled) {
-    return { ok: false, remaining: 0, reason: 'disabled' };
-  }
-  if (!policy.placementAllowed) {
-    return { ok: false, remaining: 0, reason: 'placement-locked' };
-  }
-  if (policy.maxCylinders === null) {
-    return { ok: true, remaining: null };
-  }
-  const fixedIds = new Set(getPreplacedHydraulics(level).map((h) => h.id));
-  const placed = (blueprint.hydraulics ?? []).filter(
-    (h) => !h.locked && !fixedIds.has(h.id)
-  ).length;
-  const remaining = Math.max(0, policy.maxCylinders - placed);
-  if (remaining <= 0) {
-    return { ok: false, remaining: 0, reason: 'limit-reached' };
-  }
-  return { ok: true, remaining };
-}
-
-export function sanitizeBlueprintHydraulics(
-  level: LevelDef,
-  blueprint: BlueprintData
-): BlueprintData {
-  const policy = getLevelHydraulicPolicy(level);
-  const nodeIds = new Set(blueprint.nodes.map((n) => n.id));
-  const nextNodes = blueprint.nodes.map((n) => ({ ...n }));
-
-  if (!policy.enabled) {
-    return {
-      nodes: nextNodes,
-      members: blueprint.members.map((m) => ({ ...m })),
-    };
-  }
-
-  const fixedList = getPreplacedHydraulics(level);
-  const fixedIds = new Set(fixedList.map((h) => h.id));
-  const kept: HydraulicActuatorDef[] = [];
-
-  // Always preserve locked pre-placed hydraulics whose endpoints exist (or can be pulled from starter/anchors)
-  for (const fh of fixedList) {
-    if (nodeIds.has(fh.anchorId) && nodeIds.has(fh.targetId)) {
-      kept.push({ ...fh, locked: true });
-    }
-  }
-
-  if (policy.placementAllowed) {
-    let playerCount = 0;
-    const limit = policy.maxCylinders;
-    for (const h of blueprint.hydraulics ?? []) {
-      if (h.locked || fixedIds.has(h.id)) continue;
-      if (!nodeIds.has(h.anchorId) || !nodeIds.has(h.targetId)) continue;
-      if (limit !== null && playerCount >= limit) continue;
-      kept.push({ ...h, locked: false });
-      playerCount++;
-    }
-  }
-
-  return {
-    nodes: nextNodes,
-    members: blueprint.members.map((m) => ({ ...m })),
-    ...(kept.length > 0 ? { hydraulics: kept } : {}),
-  };
+  reason?: 'too-short' | 'too-long' | 'duplicate' | 'same-node';
 }
 
 export function validateMember(
@@ -321,56 +105,15 @@ export function validateMember(
   return { ok: true, length, cost };
 }
 
-export function validateHydraulic(
-  aPos: Vec2,
-  bPos: Vec2,
-  tool: HydraulicToolType,
-  existingHydraulics: HydraulicActuatorDef[],
-  aId?: string,
-  bId?: string
-): MemberValidation {
-  const spec = HYDRAULIC_SPECS[tool];
-  const length = distance(aPos, bPos);
-  const cost = calculateHydraulicCost(length, tool);
-
-  if (aId && bId && aId === bId) {
-    return { ok: false, length, cost, reason: 'same-node' };
-  }
-  if (length < spec.minLength) {
-    return { ok: false, length, cost, reason: 'too-short' };
-  }
-  if (length > spec.maxLength + 0.001) {
-    return { ok: false, length, cost, reason: 'too-long' };
-  }
-  if (aId && bId) {
-    const duplicate = existingHydraulics.some(
-      (h) =>
-        (h.anchorId === aId && h.targetId === bId) ||
-        (h.anchorId === bId && h.targetId === aId)
-    );
-    if (duplicate) {
-      return { ok: false, length, cost, reason: 'duplicate' };
-    }
-  }
-  return { ok: true, length, cost };
-}
-
 export function pruneOrphanNodes(blueprint: BlueprintData): BlueprintData {
   const connected = new Set<string>();
   for (const m of blueprint.members) {
     connected.add(m.a);
     connected.add(m.b);
   }
-  for (const h of blueprint.hydraulics ?? []) {
-    connected.add(h.anchorId);
-    connected.add(h.targetId);
-  }
   return {
     nodes: blueprint.nodes.filter((n) => n.fixed || connected.has(n.id)),
     members: blueprint.members,
-    ...(blueprint.hydraulics && blueprint.hydraulics.length > 0
-      ? { hydraulics: blueprint.hydraulics }
-      : {}),
   };
 }
 
@@ -401,31 +144,6 @@ export function findMemberAt(
     if (d <= bestDist) {
       bestDist = d;
       best = m;
-    }
-  }
-  return best;
-}
-
-export function findHydraulicAt(
-  pos: Vec2,
-  blueprint: BlueprintData,
-  threshold: number = 0.34
-): HydraulicActuatorDef | null {
-  const list = blueprint.hydraulics ?? [];
-  if (list.length === 0) return null;
-  const nodeMap = new Map<string, NodeData>();
-  for (const n of blueprint.nodes) nodeMap.set(n.id, n);
-
-  let best: HydraulicActuatorDef | null = null;
-  let bestDist = threshold;
-  for (const h of list) {
-    const a = nodeMap.get(h.anchorId);
-    const b = nodeMap.get(h.targetId);
-    if (!a || !b) continue;
-    const d = pointToSegmentDistance(pos, a, b);
-    if (d <= bestDist) {
-      bestDist = d;
-      best = h;
     }
   }
   return best;
@@ -480,8 +198,5 @@ export function cloneBlueprint(bp: BlueprintData): BlueprintData {
   return {
     nodes: bp.nodes.map((n) => ({ ...n })),
     members: bp.members.map((m) => ({ ...m })),
-    ...(bp.hydraulics && bp.hydraulics.length > 0
-      ? { hydraulics: bp.hydraulics.map((h) => ({ ...h })) }
-      : {}),
   };
 }

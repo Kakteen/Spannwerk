@@ -1,5 +1,4 @@
 import { ArrowRight, Hammer, Play, RotateCcw, Star } from 'lucide-react';
-import { HYDRAULIC_LEVEL_BASE_INDEX, isHydraulicLevelIndex } from '../game/levels';
 import { formatCurrency } from '../game/rules';
 import { HudSnapshot } from '../game/types';
 
@@ -35,9 +34,7 @@ export function OutcomeModal({
           <p className="text-sm text-[#496278] mt-1">
             {snapshot.levelIndex === -1
               ? `Geheim · Level -1 · ${snapshot.levelName}`
-              : isHydraulicLevelIndex(snapshot.levelIndex)
-                ? `Hydraulik ${snapshot.levelIndex - HYDRAULIC_LEVEL_BASE_INDEX + 1} · ${snapshot.levelName}`
-                : `Level ${snapshot.levelIndex + 1} · ${snapshot.levelName}`}
+              : `Level ${snapshot.levelIndex + 1} · ${snapshot.levelName}`}
           </p>
 
           <div className="flex flex-col gap-2.5 mt-6">
@@ -87,9 +84,7 @@ export function OutcomeModal({
               <div className="text-xs font-medium text-[#1f6f52]">
                 {snapshot.levelIndex === -1
                   ? 'Geheimes Level -1 bezwungen'
-                  : isHydraulicLevelIndex(snapshot.levelIndex)
-                    ? `Hydraulik ${snapshot.levelIndex - HYDRAULIC_LEVEL_BASE_INDEX + 1} abgeschlossen`
-                    : `Level ${snapshot.levelIndex + 1} abgeschlossen`}
+                  : `Level ${snapshot.levelIndex + 1} abgeschlossen`}
                 {outcome.isNewBest && ' · Neue Bestmarke'}
               </div>
               <h2 className="font-display text-3xl font-bold tracking-tight mt-0.5">

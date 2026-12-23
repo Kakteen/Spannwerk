@@ -6,14 +6,13 @@ import {
   drawWaterDecor,
   drawWindStreaks,
 } from './landmarks';
-import { HYDRAULIC_SPECS, MATERIALS } from './materials';
+import { MATERIALS } from './materials';
 import { ParticlePool } from './particles';
 import { sampleTerrainY } from './physics';
 import { formatCurrency, formatLength, GRID_STEP, stressToColor } from './rules';
 import {
   BlueprintData,
   getLevelSeason,
-  HydraulicToolType,
   LevelDef,
   MaterialType,
   MemberData,
@@ -38,7 +37,7 @@ export interface Camera {
 export interface PreviewState {
   startPos: Vec2;
   endPos: Vec2;
-  material: MaterialType | HydraulicToolType;
+  material: MaterialType;
   valid: boolean;
   length: number;
   cost: number;
@@ -264,18 +263,12 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
     drawGhostBlueprint(ctx, level.solution, camera.zoom);
   }
 
-  // 10.5. Vertical lift guide rails & hydraulic actuators behind bridge nodes
-  drawHydraulicGuides(ctx, state.blueprint, level);
-  drawHydraulics(ctx, level, state.blueprint, state.sim, camera.zoom);
-
   // 11. Bridge structure (either static blueprint or live simulated bridge)
   if (state.mode === 'simulating' && state.sim) {
     drawSimulatedMembers(ctx, state.sim, state.showStress, camera.zoom);
-    drawCounterweights(ctx, state.blueprint, state.sim);
     drawSimulatedNodes(ctx, state.sim, camera.zoom);
   } else {
     drawBlueprintMembers(ctx, state.blueprint, state.hoveredMemberId, camera.zoom);
-    drawCounterweights(ctx, state.blueprint, null);
     drawBlueprintNodes(ctx, state.blueprint, state.hoveredNodeId, camera.zoom);
   }
 
@@ -1409,219 +1402,7 @@ function drawElevationCallout(ctx: CanvasRenderingContext2D, level: LevelDef, zo
   ctx.restore();
 }
 
-function drawHydraulicGuides(ctx: CanvasRenderingContext2D, bp: BlueprintData, level: LevelDef) {
-  const guideXs = new Set<number>();
-  for (const n of bp.nodes) {
-    if (typeof n.guideX === 'number') guideXs.add(n.guideX);
-  }
-  if (guideXs.size === 0) return;
 
-  const yTop = -3.4;
-  const yBot = 3.4;
-  ctx.save();
-  for (const gx of guideXs) {
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-    ctx.lineWidth = 0.14;
-    ctx.beginPath();
-    ctx.moveTo(gx, yTop);
-    ctx.lineTo(gx, yBot);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 0.04;
-    ctx.setLineDash([0.18, 0.18]);
-    ctx.beginPath();
-    ctx.moveTo(gx, yTop);
-    ctx.lineTo(gx, yBot);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  ctx.restore();
-}
-
-function drawHydraulics(
-  ctx: CanvasRenderingContext2D,
-  level: LevelDef,
-  bp: BlueprintData,
-  sim: SimState | null,
-  zoom: number
-) {
-  const fixedIds = new Set([
-    ...(level.preplacedHydraulics ?? []).map((h) => h.id),
-    ...(level.hydraulics ?? []).map((h) => h.id),
-  ]);
-  const seenIds = new Set<string>();
-  const defs = [
-    ...(level.preplacedHydraulics ?? []),
-    ...(level.hydraulics ?? []),
-    ...(bp.hydraulics ?? []),
-  ].filter((d) => {
-    if (seenIds.has(d.id)) return false;
-    seenIds.add(d.id);
-    return true;
-  });
-  if (defs.length === 0) return;
-
-  const bpNodeMap = new Map(bp.nodes.map((n) => [n.id, n]));
-  const simHydMap = sim ? new Map(sim.hydraulics.map((h) => [h.def.id, h])) : null;
-
-  for (let i = 0; i < defs.length; i++) {
-    const def = defs[i];
-    const sh = simHydMap?.get(def.id);
-    const na = sh ? sim!.nodes[sh.aIndex] : bpNodeMap.get(def.anchorId);
-    const nb = sh ? sim!.nodes[sh.bIndex] : bpNodeMap.get(def.targetId);
-    if (!na || !nb) continue;
-
-    const dx = nb.x - na.x;
-    const dy = nb.y - na.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 0.1) continue;
-    const angle = Math.atan2(dy, dx);
-    const failed = sh?.failed ?? false;
-    const sagging = (sh?.sagOffset ?? 0) > 0.02;
-    const load = sh?.loadRatio ?? 0;
-    const isSupport = def.kind === 'support' || def.hydraulicCategory === 'support';
-    const statusCol = failed
-      ? '#ef4444'
-      : sagging || load > 0.85
-        ? '#f97316'
-        : load > 0.6
-          ? '#eab308'
-          : '#10b981';
-
-    ctx.save();
-    ctx.translate(na.x, na.y);
-    ctx.rotate(angle);
-
-    // Chrome piston rod extending all the way to moving attachment
-    ctx.strokeStyle = failed ? '#7f1d1d' : '#1e293b';
-    ctx.lineWidth = isSupport ? 0.16 : 0.14;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(len, 0);
-    ctx.stroke();
-
-    ctx.strokeStyle = failed ? '#fca5a5' : '#e2e8f0';
-    ctx.lineWidth = isSupport ? 0.095 : 0.085;
-    if (failed) ctx.setLineDash([0.14, 0.1]);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(len, 0);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Outer heavy hydraulic cylinder barrel (covers proportional retracted stroke)
-    const barrelLen = Math.min(len * 0.82, Math.max(0.75, (def.minLength + def.maxLength) * 0.28));
-    ctx.fillStyle = isSupport ? '#334155' : '#1e3a52';
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 0.04;
-    ctx.beginPath();
-    ctx.roundRect(0, -0.18, barrelLen, 0.36, 0.055);
-    ctx.fill();
-    ctx.stroke();
-
-    // Subtle specular sheen along cylinder housing
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fillRect(0.1, -0.13, Math.max(0.1, barrelLen - 0.34), 0.07);
-
-    // High-vis seal band: cyan for hydraulic support strut, amber for active lifting cylinder
-    ctx.fillStyle = isSupport ? '#0ea5e9' : '#f59e0b';
-    ctx.fillRect(barrelLen - 0.19, -0.2, 0.15, 0.4);
-
-    // Internal fluid/stroke indicator bar
-    ctx.fillStyle = statusCol;
-    ctx.fillRect(0.18, -0.045, Math.max(0.1, (barrelLen - 0.44) * (sh ? sh.position : 0.2)), 0.09);
-
-    // Mounting trunnion brackets at fixed base & moving tip
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.arc(0, 0, 0.13, 0, Math.PI * 2);
-    ctx.arc(len, 0, 0.11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = isSupport ? '#7dd3fc' : '#fcd34d';
-    ctx.beginPath();
-    ctx.arc(0, 0, 0.06, 0, Math.PI * 2);
-    ctx.arc(len, 0, 0.05, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subtle fixed-mounting collar on locked pre-placed hydraulics
-    if (def.locked || fixedIds.has(def.id)) {
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 0.035;
-      ctx.beginPath();
-      ctx.arc(0, 0, 0.19, 0, Math.PI * 2);
-      ctx.stroke();
-      // Small square lock flange on barrel
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0.1, -0.23, 0.14, 0.46);
-      ctx.fillStyle = '#fbbf24';
-      ctx.fillRect(0.135, -0.18, 0.07, 0.36);
-    }
-
-    ctx.restore();
-
-    // Live stroke length & load readout badge during active simulation
-    if (sim && sh) {
-      const mx = (na.x + nb.x) * 0.5;
-      const my = (na.y + nb.y) * 0.5;
-      ctx.save();
-      ctx.translate(mx + 0.42, my);
-      const invZ = 1 / zoom;
-      ctx.scale(invZ, invZ);
-      const txt = failed
-        ? 'ÜBERLAST'
-        : `${sh.actualLength.toFixed(1).replace('.', ',')}m · ${Math.round(load * 100)}%`;
-      ctx.font = '600 10px "IBM Plex Mono", monospace';
-      const tw = ctx.measureText(txt).width;
-      ctx.fillStyle = failed ? 'rgba(153, 27, 27, 0.92)' : 'rgba(15, 23, 42, 0.84)';
-      ctx.beginPath();
-      ctx.roundRect(-tw * 0.5 - 5, -9, tw + 10, 18, 4);
-      ctx.fill();
-      ctx.fillStyle = statusCol;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(txt, 0, 0.5);
-      ctx.restore();
-    }
-  }
-}
-
-function drawCounterweights(
-  ctx: CanvasRenderingContext2D,
-  bp: BlueprintData,
-  sim: SimState | null
-) {
-  const cwIds = new Map<string, number>();
-  for (const n of bp.nodes) {
-    if (n.extraMass && n.extraMass > 0) cwIds.set(n.id, n.extraMass);
-  }
-  if (cwIds.size === 0) return;
-
-  const list = sim ? sim.nodes : bp.nodes;
-  for (const n of list) {
-    const mass = cwIds.get(n.id);
-    if (!mass) continue;
-    ctx.save();
-    ctx.translate(n.x, n.y);
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 0.04;
-    ctx.beginPath();
-    ctx.roundRect(-0.34, -0.22, 0.68, 0.44, 0.06);
-    ctx.fill();
-    ctx.stroke();
-    // Diagonal hazard stripe indicating heavy counterweight mass
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 0.055;
-    ctx.beginPath();
-    ctx.moveTo(-0.22, -0.14);
-    ctx.lineTo(-0.04, 0.14);
-    ctx.moveTo(0.06, -0.14);
-    ctx.lineTo(0.24, 0.14);
-    ctx.stroke();
-    ctx.restore();
-  }
-}
 
 function drawWeatherOverlay(
   ctx: CanvasRenderingContext2D,
@@ -1767,7 +1548,6 @@ function drawSingleMember(
     showStress?: boolean;
     hovered?: boolean;
     locked?: boolean;
-    movable?: boolean;
     slackRatio?: number;
     zoom: number;
   }
@@ -1781,13 +1561,9 @@ function drawSingleMember(
   const baseColor = opts.showStress && opts.stress !== undefined ? stressToColor(opts.stress) : spec.color;
   const drawColor = opts.hovered
     ? '#dc2626'
-    : opts.movable && !(opts.showStress && (opts.stress ?? 0) > 0.22)
-      ? material === 'road'
-        ? '#334155'
-        : '#d97706'
-      : opts.locked
-        ? '#475569'
-        : baseColor;
+    : opts.locked
+      ? '#475569'
+      : baseColor;
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -1838,10 +1614,10 @@ function drawSingleMember(
   ctx.stroke();
 
   if (material === 'road' && !(opts.showStress && (opts.stress ?? 0) > 0.08)) {
-    // Subtle asphalt center line (amber safety dash for movable hydraulic decks!)
-    ctx.strokeStyle = opts.movable ? 'rgba(251, 191, 36, 0.96)' : 'rgba(255, 224, 130, 0.78)';
-    ctx.lineWidth = opts.movable ? 0.048 : 0.032;
-    ctx.setLineDash(opts.movable ? [0.22, 0.16] : [0.28, 0.24]);
+    // Subtle asphalt center line
+    ctx.strokeStyle = 'rgba(255, 224, 130, 0.78)';
+    ctx.lineWidth = 0.032;
+    ctx.setLineDash([0.28, 0.24]);
     ctx.beginPath();
     ctx.moveTo(0.18, 0);
     ctx.lineTo(len - 0.18, 0);
@@ -1903,7 +1679,6 @@ function drawBlueprintMembers(
       drawSingleMember(ctx, a.x, a.y, b.x, b.y, m.material, {
         hovered: !m.locked && m.id === hoveredMemberId,
         locked: m.locked,
-        movable: m.movable,
         zoom,
       });
     }
@@ -1931,7 +1706,6 @@ function drawSimulatedMembers(
       drawSingleMember(ctx, a.x, a.y, b.x, b.y, m.material, {
         stress: m.stress,
         showStress,
-        movable: m.movable,
         slackRatio,
         zoom,
       });
@@ -1948,35 +1722,16 @@ function drawNodePin(
   y: number,
   fixed: boolean,
   anchorKind: NodeData['anchorKind'] | undefined,
-  hovered: boolean,
-  isPivot: boolean = false
+  hovered: boolean
 ) {
   ctx.save();
-  const r = isPivot ? 0.21 : fixed ? 0.165 : 0.115;
+  const r = fixed ? 0.165 : 0.115;
 
   if (hovered) {
     ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
     ctx.beginPath();
     ctx.arc(x, y, r + 0.11, 0, Math.PI * 2);
     ctx.fill();
-  }
-
-  // Heavy bronze bearing ring for hydraulic pivot/trunnion hinges
-  if (isPivot) {
-    ctx.fillStyle = '#92400e';
-    ctx.beginPath();
-    ctx.arc(x, y, r + 0.045, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fbbf24';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.42, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
   }
 
   // Outer ring
@@ -2008,53 +1763,29 @@ function drawBlueprintNodes(
   _zoom: number
 ) {
   for (const n of bp.nodes) {
-    drawNodePin(ctx, n.x, n.y, n.fixed, n.anchorKind, n.id === hoveredNodeId, Boolean(n.isPivot));
+    drawNodePin(ctx, n.x, n.y, n.fixed, n.anchorKind, n.id === hoveredNodeId);
   }
 }
 
 function drawSimulatedNodes(ctx: CanvasRenderingContext2D, sim: SimState, _zoom: number) {
   for (const n of sim.nodes) {
-    drawNodePin(ctx, n.x, n.y, n.fixed, n.anchorKind, false, Boolean(n.isPivot));
+    drawNodePin(ctx, n.x, n.y, n.fixed, n.anchorKind, false);
   }
 }
 
 function drawPreviewSegment(ctx: CanvasRenderingContext2D, p: PreviewState, zoom: number) {
   const { startPos, endPos, material, valid, length, cost } = p;
-  const isHyd = material === 'hydraulic' || material === 'hydraulicSupport';
-  const maxL = isHyd ? HYDRAULIC_SPECS[material].maxLength : MATERIALS[material].maxLength;
+  const maxL = MATERIALS[material].maxLength;
 
   ctx.save();
-  if (isHyd && length > 0.15) {
-    const angle = Math.atan2(endPos.y - startPos.y, endPos.x - startPos.x);
-    const accent = material === 'hydraulicSupport' ? '#0ea5e9' : '#f59e0b';
-    ctx.save();
-    ctx.translate(startPos.x, startPos.y);
-    ctx.rotate(angle);
-    ctx.globalAlpha = 0.72;
-    ctx.strokeStyle = valid ? '#e2e8f0' : '#fca5a5';
-    ctx.lineWidth = 0.085;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(length, 0);
-    ctx.stroke();
-    const bLen = Math.min(length * 0.72, 2.0);
-    ctx.fillStyle = valid ? '#1e3a52' : '#7f1d1d';
-    ctx.beginPath();
-    ctx.roundRect(0, -0.16, bLen, 0.32, 0.05);
-    ctx.fill();
-    ctx.fillStyle = valid ? accent : '#dc2626';
-    ctx.fillRect(Math.max(0, bLen - 0.16), -0.18, 0.14, 0.36);
-    ctx.restore();
-  } else {
-    ctx.strokeStyle = valid ? '#16a34a' : '#dc2626';
-    ctx.lineWidth = 0.085;
-    ctx.setLineDash([0.18, 0.12]);
-    ctx.beginPath();
-    ctx.moveTo(startPos.x, startPos.y);
-    ctx.lineTo(endPos.x, endPos.y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
+  ctx.strokeStyle = valid ? '#16a34a' : '#dc2626';
+  ctx.lineWidth = 0.085;
+  ctx.setLineDash([0.18, 0.12]);
+  ctx.beginPath();
+  ctx.moveTo(startPos.x, startPos.y);
+  ctx.lineTo(endPos.x, endPos.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
 
   // Max length hint circle around start node
   ctx.strokeStyle = valid ? 'rgba(22, 163, 74, 0.2)' : 'rgba(220, 38, 38, 0.28)';
@@ -2077,13 +1808,7 @@ function drawPreviewSegment(ctx: CanvasRenderingContext2D, p: PreviewState, zoom
     ? `${formatLength(length)} · ${formatCurrency(cost)}`
     : p.reason === 'too-long'
       ? `Zu lang (${formatLength(length)} / max ${formatLength(maxL)})`
-      : p.reason === 'disabled'
-        ? 'Hydraulik gesperrt'
-        : p.reason === 'placement-locked'
-          ? 'Nur feste Hydraulik'
-          : p.reason === 'limit-reached'
-            ? 'Hydraulik-Limit erreicht'
-            : formatLength(length);
+      : formatLength(length);
 
   ctx.save();
   ctx.translate(midX, midY);

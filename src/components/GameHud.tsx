@@ -1,25 +1,17 @@
-import { useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   Anchor,
-  ArrowDown,
-  ArrowUp,
-  ChevronDown,
-  ChevronUp,
-  Cog,
   Eraser,
   FastForward,
   Grid3X3,
   Lightbulb,
-  Lock,
   Map,
   Maximize2,
   Move,
   Pause,
   Play,
   Redo2,
-  RotateCcw,
   Snowflake,
   Square,
   Star,
@@ -35,12 +27,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { HYDRAULIC_LEVEL_BASE_INDEX, isHydraulicLevelIndex } from '../game/levels';
-import { HYDRAULIC_SPECS, HYDRAULIC_TOOL_ORDER, MATERIALS } from '../game/materials';
+import { MATERIALS } from '../game/materials';
 import { formatCurrency } from '../game/rules';
 import {
   HudSnapshot,
-  HydraulicToolType,
   MaterialType,
   SEASONS,
   SpecialBadge,
@@ -55,7 +45,6 @@ function SpecialIcon({ kind }: { kind: SpecialBadge['kind'] }) {
   if (kind === 'ruin') return <Wrench className={cls} />;
   if (kind === 'ice') return <Snowflake className={cls} />;
   if (kind === 'stars') return <Star className={cls} />;
-  if (kind === 'hydraulic') return <Cog className={cls} />;
   if (kind === 'flood' || kind === 'lock') return <Waves className={cls} />;
   return <Wind className={cls} />;
 }
@@ -78,9 +67,6 @@ interface GameHudProps {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onResetCamera?: () => void;
-  onSetHydraulicTarget?: (id: string | 'all', target01: number) => void;
-  onResetHydraulicAuto?: (id?: string | 'all') => void;
-  onNudgeAllHydraulics?: (delta01: number) => void;
 }
 
 function MaterialSwatch({ material }: { material: MaterialType }) {
@@ -119,19 +105,6 @@ function MaterialSwatch({ material }: { material: MaterialType }) {
   );
 }
 
-function HydraulicSwatch({ tool }: { tool: HydraulicToolType }) {
-  const isSupport = tool === 'hydraulicSupport';
-  return (
-    <svg viewBox="0 0 28 14" className="w-7 h-3.5 shrink-0" aria-hidden="true">
-      <line x1="12" y1="7" x2="26" y2="7" stroke="#cbd5e1" strokeWidth="3.2" strokeLinecap="round" />
-      <rect x="2" y="3" width="14" height="8" rx="1.5" fill={isSupport ? '#334155' : '#1e3a52'} stroke="#0f172a" strokeWidth="1.2" />
-      <rect x="13" y="2.5" width="3.5" height="9" rx="0.8" fill={isSupport ? '#0ea5e9' : '#f59e0b'} />
-      <circle cx="2.5" cy="7" r="2" fill={isSupport ? '#7dd3fc' : '#fcd34d'} stroke="#0f172a" strokeWidth="0.9" />
-      <circle cx="25.5" cy="7" r="1.8" fill={isSupport ? '#7dd3fc' : '#fcd34d'} stroke="#0f172a" strokeWidth="0.9" />
-    </svg>
-  );
-}
-
 export function GameHud({
   snapshot,
   onSelectTool,
@@ -150,13 +123,8 @@ export function GameHud({
   onZoomIn,
   onZoomOut,
   onResetCamera,
-  onSetHydraulicTarget,
-  onResetHydraulicAuto,
-  onNudgeAllHydraulics,
 }: GameHudProps) {
-  const [hydPanelOpen, setHydPanelOpen] = useState(true);
   const isBuild = snapshot.mode === 'build';
-  const isHydPack = isHydraulicLevelIndex(snapshot.levelIndex);
   const budgetPct = Math.min(100, Math.round((snapshot.cost / Math.max(1, snapshot.budget)) * 100));
   const seasonInfo = SEASONS[snapshot.season];
 
@@ -179,9 +147,7 @@ export function GameHud({
               <span className="tabular-nums">
                 {snapshot.levelIndex === -1
                   ? 'Geheim · Level -1'
-                  : isHydPack
-                    ? `Hydraulik ${snapshot.levelIndex - HYDRAULIC_LEVEL_BASE_INDEX + 1}/${snapshot.totalLevels}`
-                    : `Level ${snapshot.levelIndex + 1}/${snapshot.totalLevels}`}
+                  : `Level ${snapshot.levelIndex + 1}/${snapshot.totalLevels}`}
               </span>
               <span className="text-[#5c7388]/40">·</span>
               <span
@@ -189,19 +155,17 @@ export function GameHud({
                 style={
                   snapshot.levelIndex === -1
                     ? { color: '#b91c1c', backgroundColor: 'rgba(220, 38, 38, 0.14)' }
-                    : isHydPack
-                      ? { color: '#b45309', backgroundColor: 'rgba(245, 158, 11, 0.18)' }
-                      : { color: seasonInfo.accentColor, backgroundColor: seasonInfo.badgeBg }
+                    : { color: seasonInfo.accentColor, backgroundColor: seasonInfo.badgeBg }
                 }
               >
-                {snapshot.levelIndex === -1 ? 'Abgrund' : isHydPack ? 'Hydraulik' : seasonInfo.name}
+                {snapshot.levelIndex === -1 ? 'Abgrund' : seasonInfo.name}
               </span>
             </div>
             <div className="font-display text-base font-bold text-[#142d42] leading-tight mt-0.5 whitespace-nowrap">
               {snapshot.levelName}
             </div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
-              {snapshot.specialBadge && (
+            {snapshot.specialBadge && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
                 <div
                   data-testid="special-badge"
                   className={`inline-flex items-center gap-1 text-[10px] font-semibold leading-none ${
@@ -211,32 +175,8 @@ export function GameHud({
                   <SpecialIcon kind={snapshot.specialBadge.kind} />
                   <span>{snapshot.specialBadge.label}</span>
                 </div>
-              )}
-              {snapshot.hydraulicEnabled && (
-                <div
-                  data-testid="hydraulic-mode-badge"
-                  className={`inline-flex items-center gap-1 text-[10px] font-semibold leading-none ${
-                    snapshot.hydraulicMode === 'required'
-                      ? 'text-[#b45309]'
-                      : snapshot.hydraulicMode === 'puzzle'
-                        ? 'text-[#7c3aed]'
-                        : snapshot.hydraulicMode === 'preplaced'
-                          ? 'text-[#0369a1]'
-                          : snapshot.hydraulicMode === 'limited'
-                            ? 'text-[#0f766e]'
-                            : 'text-[#475569]'
-                  }`}
-                >
-                  <Cog className="w-3 h-3" />
-                  <span>
-                    {snapshot.hydraulicModeLabel}
-                    {snapshot.hydraulicPlacementAllowed && snapshot.maxHydraulicCylinders !== null
-                      ? ` (${snapshot.placedHydraulicCount}/${snapshot.maxHydraulicCylinders})`
-                      : ''}
-                  </span>
-                </div>
-              )}
-            </div>
+              </div>
+            )}
           </button>
 
           <div className="h-8 w-px bg-[#1e3a52]/12 hidden sm:block" aria-hidden="true" />
@@ -265,16 +205,11 @@ export function GameHud({
                 style={{ width: `${budgetPct}%` }}
               />
             </div>
-            {(Math.abs(snapshot.elevationDelta) >= 0.2 || snapshot.slopePct >= 2 || snapshot.hydraulicCount > 0 || (snapshot.waterMode && snapshot.waterMode !== 'static')) && (
+            {(Math.abs(snapshot.elevationDelta) >= 0.2 || snapshot.slopePct >= 2 || (snapshot.waterMode && snapshot.waterMode !== 'static')) && (
               <div className="mt-1.5 flex items-center gap-2 text-[10px] font-mono font-semibold text-[#335069] tabular-nums whitespace-nowrap">
                 {Math.abs(snapshot.elevationDelta) >= 0.2 && (
                   <span title="Höhenunterschied & max. Steigung">
                     {snapshot.elevationDelta > 0 ? '↗' : '↘'} {Math.abs(snapshot.elevationDelta).toFixed(1).replace('.', ',')}m · {Math.round(snapshot.slopePct)}%
-                  </span>
-                )}
-                {snapshot.hydraulicCount > 0 && (
-                  <span className={snapshot.hydraulicOverloaded ? 'text-[#dc2626]' : 'text-[#b45309]'} title="Hydraulik-Position & Last">
-                    Hyd {Math.round(snapshot.hydraulicPosition * 100)}%
                   </span>
                 )}
                 {snapshot.waterMode && snapshot.waterMode !== 'static' && (
@@ -540,75 +475,6 @@ export function GameHud({
               );
             })}
 
-            {snapshot.hydraulicEnabled && (
-              <>
-                <div className="h-8 w-px bg-[#1e3a52]/14 mx-0.5 shrink-0" aria-hidden="true" />
-                {snapshot.hydraulicPlacementAllowed ? (
-                  HYDRAULIC_TOOL_ORDER.map((tool) => {
-                    const spec = HYDRAULIC_SPECS[tool];
-                    const active = snapshot.activeTool === tool;
-                    const limitReached =
-                      snapshot.maxHydraulicCylinders !== null &&
-                      snapshot.placedHydraulicCount >= snapshot.maxHydraulicCylinders;
-                    const countText =
-                      snapshot.maxHydraulicCylinders !== null
-                        ? `${snapshot.placedHydraulicCount}/${snapshot.maxHydraulicCylinders}`
-                        : 'Optional';
-                    return (
-                      <button
-                        key={tool}
-                        type="button"
-                        disabled={limitReached}
-                        data-testid={`tool-${tool}`}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          onSelectTool(tool);
-                        }}
-                        title={`${spec.name}: ${spec.shortDesc} (${spec.hotkey}) · ${countText}`}
-                        className={`hud-btn cursor-pointer flex items-center gap-2 px-2.5 py-2 rounded-lg text-left whitespace-nowrap shrink-0 border disabled:opacity-40 disabled:cursor-not-allowed ${
-                          active
-                            ? 'bg-[#163047] text-white border-[#f59e0b]/70 shadow-sm'
-                            : 'bg-[#f59e0b]/8 text-[#163047] border-transparent hover:bg-[#f59e0b]/18'
-                        }`}
-                      >
-                        <HydraulicSwatch tool={tool} />
-                        <div>
-                          <div className="flex items-center gap-1 text-xs sm:text-sm font-semibold leading-tight">
-                            <span>{spec.name}</span>
-                            <span
-                              className={`text-[10px] font-mono ${
-                                active ? 'text-amber-300' : 'text-[#92400e]'
-                              }`}
-                            >
-                              [{spec.hotkey}]
-                            </span>
-                          </div>
-                          <div
-                            className={`text-[10px] sm:text-[11px] font-mono tabular-nums leading-tight mt-0.5 ${
-                              active ? 'text-white/80' : limitReached ? 'text-[#b91c1c]' : 'text-[#5c7388]'
-                            }`}
-                          >
-                            ${spec.baseCost}+${spec.costPerMeter}/m · {countText}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })
-                ) : (
-                  <div
-                    data-testid="hydraulic-locked-indicator"
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0369a1]/8 border border-[#0369a1]/18 text-[#0c4a6e] whitespace-nowrap shrink-0"
-                    title="Feste Hydraulik ist vorgegeben und kann nicht entfernt oder ergänzt werden"
-                  >
-                    <Lock className="w-3.5 h-3.5 text-[#0284c7]" />
-                    <span className="text-xs font-semibold">
-                      {snapshot.hydraulicMode === 'puzzle' ? 'Rätsel' : 'Vorgabe'}: {snapshot.preplacedHydraulicCount} fest
-                    </span>
-                  </div>
-                )}
-              </>
-            )}
-
             <div className="h-8 w-px bg-[#1e3a52]/14 mx-1 shrink-0" aria-hidden="true" />
 
             <button
@@ -664,104 +530,6 @@ export function GameHud({
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2 w-full max-w-2xl">
-            {snapshot.hydraulics.length > 0 && onSetHydraulicTarget && (
-              <div
-                data-testid="hydraulic-control-panel"
-                className="hud-panel-dark pointer-events-auto rounded-xl px-3 py-2 w-full max-w-xl text-white"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setHydPanelOpen((v) => !v)}
-                    className="hud-btn cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold text-[#fde68a]"
-                  >
-                    <Cog className="w-3.5 h-3.5" />
-                    <span>Hydraulik-Steuerung ({snapshot.hydraulics.length})</span>
-                    {hydPanelOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-                  </button>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      title="Alle einfahren (Q)"
-                      onClick={() => onNudgeAllHydraulics ? onNudgeAllHydraulics(-0.25) : onSetHydraulicTarget('all', 0)}
-                      className="hud-btn cursor-pointer inline-flex items-center gap-0.5 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] font-mono"
-                    >
-                      <ArrowDown className="w-3 h-3" />
-                      <span className="hidden sm:inline">Senken</span>
-                    </button>
-                    <button
-                      type="button"
-                      title="Alle ausfahren (E)"
-                      onClick={() => onNudgeAllHydraulics ? onNudgeAllHydraulics(0.25) : onSetHydraulicTarget('all', 1)}
-                      className="hud-btn cursor-pointer inline-flex items-center gap-0.5 px-2 py-1 rounded bg-[#f59e0b]/85 hover:bg-[#f59e0b] text-[#142d42] font-semibold text-[11px] font-mono"
-                    >
-                      <ArrowUp className="w-3 h-3" />
-                      <span className="hidden sm:inline">Heben</span>
-                    </button>
-                    {onResetHydraulicAuto && snapshot.hydraulics.some((h) => h.controlMode === 'manual') && (
-                      <button
-                        type="button"
-                        title="Zurück zu Automatik"
-                        onClick={() => onResetHydraulicAuto('all')}
-                        className="hud-btn cursor-pointer p-1 rounded bg-white/10 hover:bg-white/20 text-white/80"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {hydPanelOpen && (
-                  <div className="mt-2 flex flex-col gap-1.5 max-h-32 overflow-y-auto pr-0.5">
-                    {snapshot.hydraulics.map((h) => {
-                      const loadPct = Math.round(h.loadRatio * 100);
-                      const lenStr = h.length.toFixed(1).replace('.', ',');
-                      const isCritical = h.failed || h.sagging || loadPct >= 90;
-                      return (
-                        <div key={h.id} className="flex items-center gap-2 text-[11px]">
-                          <span
-                            className={`w-24 sm:w-28 truncate font-medium ${
-                              h.isSupport ? 'text-[#7dd3fc]' : 'text-white/90'
-                            }`}
-                            title={h.label}
-                          >
-                            {h.label}
-                          </span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            step={2}
-                            disabled={h.failed || h.isSupport}
-                            value={Math.round(h.targetPosition * 100)}
-                            onChange={(e) => onSetHydraulicTarget(h.id, Number(e.target.value) / 100)}
-                            className="flex-1 accent-[#f59e0b] cursor-pointer h-1.5 disabled:opacity-40"
-                            aria-label={`${h.label} Position`}
-                          />
-                          <span className="font-mono tabular-nums text-white/85 w-11 text-right shrink-0">
-                            {lenStr}m
-                          </span>
-                          <span
-                            className={`font-mono tabular-nums w-12 text-right shrink-0 font-semibold ${
-                              h.failed
-                                ? 'text-[#f87171]'
-                                : isCritical
-                                  ? 'text-[#fb923c]'
-                                  : loadPct >= 65
-                                    ? 'text-[#fde047]'
-                                    : 'text-[#6ee7b7]'
-                            }`}
-                          >
-                            {h.failed ? 'ERR' : `${loadPct}%`}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
             <div className="hud-panel-dark pointer-events-auto rounded-xl px-4 py-2.5 flex items-center gap-4 sm:gap-5 text-white flex-wrap justify-center">
               <div className="flex items-center gap-2 text-sm tabular-nums whitespace-nowrap">
                 <span className="text-white/65">Ziel</span>
@@ -791,18 +559,6 @@ export function GameHud({
                   {Math.round(snapshot.simMaxStress * 100)}%
                 </span>
               </div>
-
-              {snapshot.hydraulicCount > 0 && (
-                <div className="flex items-center gap-1.5 text-sm tabular-nums whitespace-nowrap">
-                  <Cog className="w-3.5 h-3.5 text-[#fbbf24]" />
-                  <span className="font-mono font-semibold text-[#fde68a]">
-                    {Math.round(snapshot.hydraulicPosition * 100)}%
-                  </span>
-                  <span className={`font-mono text-xs ${snapshot.hydraulicOverloaded ? 'text-[#f87171]' : 'text-white/70'}`}>
-                    ({Math.round(snapshot.hydraulicLoad * 100)}%)
-                  </span>
-                </div>
-              )}
 
               {snapshot.waterMode && snapshot.waterMode !== 'static' && (
                 <div className="flex items-center gap-1 text-sm tabular-nums whitespace-nowrap text-[#7dd3fc]">

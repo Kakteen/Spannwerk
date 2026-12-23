@@ -3,13 +3,6 @@ import {
   expandBoundsForLevel,
   generateCreativeBonusStars,
 } from './difficulty';
-import {
-  buildBasculeBridge,
-  buildDoubleLiftBridge,
-  buildHydraulicLiftBridge,
-  buildSwingBridge,
-  HydraulicBuildResult,
-} from './hydraulicTemplates';
 import { sampleTerrainY } from './physics';
 import { calculateBridgeCost } from './rules';
 import {
@@ -19,8 +12,6 @@ import {
   CliffPolygon,
   DynamicWaterConfig,
   getLevelSeason,
-  HydraulicActuatorDef,
-  HydraulicMode,
   LandmarkKind,
   LevelDef,
   LevelElevation,
@@ -83,7 +74,7 @@ export const LEVEL_CHAPTERS: LevelChapter[] = [
   { index: 3, name: 'Kabelbrücken', season: 'summer', startIndex: 30, endIndex: 39 },
   { index: 4, name: 'Industriegebiet', season: 'summer', startIndex: 40, endIndex: 49 },
   { index: 5, name: 'Höhenunterschiede', season: 'autumn', startIndex: 50, endIndex: 59 },
-  { index: 6, name: 'Hydraulische Konstruktionen', season: 'autumn', startIndex: 60, endIndex: 69 },
+  { index: 6, name: 'Krag- & Bogenbauwerke', season: 'autumn', startIndex: 60, endIndex: 69 },
   { index: 7, name: 'Gebirgsviadukte', season: 'autumn', startIndex: 70, endIndex: 79 },
   { index: 8, name: 'Extreme Bauwerke', season: 'winter', startIndex: 80, endIndex: 89 },
   { index: 9, name: 'Ingenieurs-Meisterprüfungen', season: 'winter', startIndex: 90, endIndex: 99 },
@@ -94,7 +85,7 @@ export const LEVEL_CHAPTERS: LevelChapter[] = [
   { index: 13, name: 'Wüsten-Pylonen', season: 'desert', startIndex: 130, endIndex: 139 },
   { index: 14, name: 'Salzebenen-Konvois', season: 'desert', startIndex: 140, endIndex: 149 },
   { index: 15, name: 'Tafelberg-Steigungen', season: 'desert', startIndex: 150, endIndex: 159 },
-  { index: 16, name: 'Wüsten-Schleusen & Hubwerke', season: 'desert', startIndex: 160, endIndex: 169 },
+  { index: 16, name: 'Wüsten-Schleusen & Viadukte', season: 'desert', startIndex: 160, endIndex: 169 },
   { index: 17, name: 'Sonnenturm-Viadukte', season: 'desert', startIndex: 170, endIndex: 179 },
   { index: 18, name: 'Sandsturm-Bauwerke', season: 'desert', startIndex: 180, endIndex: 189 },
   { index: 19, name: 'Pharaonen-Meisterprüfungen', season: 'desert', startIndex: 190, endIndex: 199 },
@@ -105,7 +96,7 @@ export const LEVEL_CHAPTERS: LevelChapter[] = [
   { index: 23, name: 'Urwald-Hängebrücken', season: 'jungle', startIndex: 230, endIndex: 239 },
   { index: 24, name: 'Expeditions-Schwerlast', season: 'jungle', startIndex: 240, endIndex: 249 },
   { index: 25, name: 'Nebelwald-Pässe', season: 'jungle', startIndex: 250, endIndex: 259 },
-  { index: 26, name: 'Monsun-Hydraulik', season: 'jungle', startIndex: 260, endIndex: 269 },
+  { index: 26, name: 'Monsun-Schleusen', season: 'jungle', startIndex: 260, endIndex: 269 },
   { index: 27, name: 'Tempel-Viadukte', season: 'jungle', startIndex: 270, endIndex: 279 },
   { index: 28, name: 'Tropensturm-Kolosse', season: 'jungle', startIndex: 280, endIndex: 289 },
   { index: 29, name: 'Dschungel-Meisterprüfungen', season: 'jungle', startIndex: 290, endIndex: 299 },
@@ -132,10 +123,6 @@ export type Archetype =
   | 'splitHeight'
   | 'deepValley'
   | 'mountainPass'
-  | 'hydraulicLift'
-  | 'bascule'
-  | 'doubleLift'
-  | 'swing'
   | 'flood';
 
 const VEHICLE_PALETTES: Record<VehicleType, Array<{ color: string; accent: string }>> = {
@@ -227,17 +214,17 @@ const EXTRA_NAMES: string[] = [
   'Passübergang',
   'Gegengefälle',
   'Höhenprofil-Prüfung',
-  // 61-70 (Hydraulische Konstruktionen - Herbst)
-  'Erste Hubbrücke',
-  'Hafenklappe',
-  'Zwillings-Hubwerk',
-  'Doppelflügel-Tor',
-  'Drehkreuz-Steg',
-  'Kanalklappe',
-  'Schwerlast-Hubwerk',
-  'Zweifach-Zugbrücke',
+  // 61-70 (Krag- & Bogenbauwerke - Herbst)
+  'Herbstbogen',
+  'Hafenviadukt',
+  'Zwillingsbogen',
+  'Doppelpfeiler-Tor',
+  'Stahlfachwerk-Steg',
+  'Kanalbrücke',
+  'Schwerlast-Fachwerk',
+  'Zweifach-Kragarm',
   'Balance-Träger',
-  'Hydraulik-Meisterstück',
+  'Stahlbau-Meisterstück',
   // 71-80 (Gebirgsviadukte - Herbst bis 75, Winter ab 76)
   'Gipfelviadukt',
   'Tiefenschlucht',
@@ -254,21 +241,21 @@ const EXTRA_NAMES: string[] = [
   'Industrie-Koloss',
   'Sturmflut-Passage',
   'Nordwand-Pylon',
-  'Eishubbrücke',
+  'Eissturm-Brücke',
   'Doppel-Schwerkonvoi',
-  'Fjord-Klappbrücke',
+  'Fjord-Viadukt',
   'Hochwasser-Kanal',
-  'Arktis-Doppeltor',
+  'Arktis-Pylon',
   'Gletscher-Stahlwerk',
   // 91-100 (Ingenieurs-Meisterprüfungen - Winter Grand Finals)
   'Höhen-Prüfstand',
-  'Klappbrücken-Prüfung',
+  'Kragträger-Prüfung',
   'Schleusen-Finale',
-  'Große Hubbrücke',
+  'Große Pylonbrücke',
   'Alpen-Viadukt',
-  'Doppeltor-Sturm',
+  'Eissturm-Orkan',
   'Tiefenschlucht-Prüfung',
-  'Gegengewichts-Wunder',
+  'Kragbogen-Wunder',
   'Flut-Feuerprobe',
   'Das Jahrhundertbauwerk',
   // 101-110 (Dünen & Trockentäler - Wüste)
@@ -337,17 +324,17 @@ const EXTRA_NAMES: string[] = [
   'Klippenanstieg',
   'Sonnenplateau',
   'Tafelberg-Prüfung',
-  // 161-170 (Wüsten-Schleusen & Hubwerke - Wüste)
-  'Oasen-Hubbrücke',
-  'Stauwehr-Klappe',
-  'Wüstenkanal-Tor',
-  'Nil-Drehbrücke',
-  'Speicher-Hubwerk',
-  'Bewässerungs-Klappe',
-  'Schattental-Hub',
+  // 161-170 (Wüsten-Schleusen & Viadukte - Wüste)
+  'Oasen-Viadukt',
+  'Stauwehr-Bogen',
+  'Wüstenkanal-Steg',
+  'Nil-Pylonbrücke',
+  'Speicher-Viadukt',
+  'Bewässerungs-Bogen',
+  'Schattental-Träger',
   'Zwillings-Schleuse',
-  'Trockendock-Dreher',
-  'Wüstenhydraulik-Werk',
+  'Trockendock-Kragarm',
+  'Wüstenstahl-Werk',
   // 171-180 (Sonnenturm-Viadukte - Wüste)
   'Sonnenturm-Pass',
   'Heliostat-Schlucht',
@@ -364,19 +351,19 @@ const EXTRA_NAMES: string[] = [
   'Wüstenkoloss',
   'Wadi-Durchbruch',
   'Chamsin-Pylon',
-  'Sandwehr-Hubbrücke',
+  'Sandwehr-Brücke',
   'Oasen-Schwerkonvoi',
-  'Canyon-Klappbrücke',
+  'Canyon-Viadukt',
   'Staubflut-Kanal',
-  'Solarturm-Doppeltor',
+  'Solarturm-Pylon',
   'Obsidian-Stahlwerk',
   // 191-200 (Pharaonen-Meisterprüfungen - Wüste)
   'Pyramiden-Rampe',
-  'Sphinx-Klappbrücke',
+  'Sphinx-Viadukt',
   'Wadi-Schleuse',
-  'Königstal-Hub',
+  'Königstal-Träger',
   'Obelisken-Viadukt',
-  'Samum-Doppeltor',
+  'Samum-Stahlbogen',
   'Grand-Canyon-Prüfung',
   'Sonnenbarke-Wunder',
   'Wadi-Feuerprobe',
@@ -447,17 +434,17 @@ const EXTRA_NAMES: string[] = [
   'Vulkanpass-Übergang',
   'Terrassen-Gefälle',
   'Nebelberg-Prüfung',
-  // 261-270 (Monsun-Hydraulik - Dschungel)
-  'Monsun-Hubbrücke',
-  'Pfahlbau-Klappe',
-  'Urwald-Zwillingshub',
-  'Schleusentempel-Tor',
-  'Lagunen-Drehbrücke',
-  'Mangroven-Klappe',
-  'Expeditions-Hubwerk',
+  // 261-270 (Monsun-Schleusen - Dschungel)
+  'Monsun-Viadukt',
+  'Pfahlbau-Bogen',
+  'Urwald-Zwillingspfeiler',
+  'Schleusentempel-Steg',
+  'Lagunen-Pylon',
+  'Mangroven-Bogen',
+  'Expeditions-Träger',
   'Doppel-Lianenbrücke',
   'Kautschuk-Balance',
-  'Tropenhydraulik-Meister',
+  'Tropenstahl-Meister',
   // 271-280 (Tempel-Viadukte - Dschungel)
   'Tempel-Viadukt',
   'Katarakt-Schlucht',
@@ -474,21 +461,21 @@ const EXTRA_NAMES: string[] = [
   'Urwald-Koloss',
   'Zyklon-Passage',
   'Teufelskrone-Pylon',
-  'Tropen-Hubwerk',
+  'Tropen-Viadukt',
   'Expeditions-Konvoi',
-  'Flussdelta-Klappe',
+  'Flussdelta-Bogen',
   'Sintflut-Kanal',
-  'Tempel-Doppeltor',
+  'Tempel-Pylon',
   'Basalt-Stahlwerk',
   // 291-300 (Dschungel-Meisterprüfungen - Dschungel)
   'Azteken-Prüfstand',
-  'Dschungel-Klappprüfung',
+  'Dschungel-Bogenprüfung',
   'Monsun-Schleusenfinale',
-  'Großer Tempel-Hub',
+  'Großer Tempel-Pylon',
   'Vulkankamm-Viadukt',
-  'Taifun-Doppeltor',
+  'Taifun-Kragbrücke',
   'Urwaldschlucht-Prüfung',
-  'Gegengewichts-Tempel',
+  'Schrägseil-Tempel',
   'Tropensturm-Feuerprobe',
   'Die Krone des Urwalds',
 ];
@@ -747,19 +734,19 @@ function pickArchetype(chapter: number, offset: number): Archetype {
     ];
     return list[offset];
   }
-  // Chapter 6 (Levels 61-70, Hydraulische Konstruktionen)
+  // Chapter 6 (Levels 61-70, Krag- & Bogenbauwerke)
   if (chapter === 6) {
     const list: Archetype[] = [
-      'hydraulicLift',
-      'bascule',
-      'hydraulicLift',
-      'doubleLift',
-      'swing',
-      'bascule',
-      'hydraulicLift',
-      'doubleLift',
-      'swing',
-      'doubleLift',
+      'throughTruss',
+      'arch',
+      'cantilever',
+      'asymmetricTower',
+      'flood',
+      'suspension',
+      'twinPier',
+      'islandTower',
+      'steelHeavy',
+      'triplePier',
     ];
     return list[offset];
   }
@@ -786,11 +773,11 @@ function pickArchetype(chapter: number, offset: number): Archetype {
       'steelHeavy',
       'flood',
       'asymmetricTower',
-      'hydraulicLift',
+      'suspension',
       'convoy',
-      'bascule',
+      'cantilever',
       'flood',
-      'doubleLift',
+      'islandTower',
       'steelHeavy',
     ];
     return list[offset];
@@ -799,13 +786,13 @@ function pickArchetype(chapter: number, offset: number): Archetype {
   if (chapter === 9) {
     const list: Archetype[] = [
       'splitHeight',
-      'bascule',
+      'asymmetricTower',
       'flood',
-      'hydraulicLift',
+      'suspension',
       'mountainPass',
-      'doubleLift',
+      'cantilever',
       'deepValley',
-      'swing',
+      'steelHeavy',
       'flood',
       'triplePier', // Level 100 Grand Finale!
     ];
@@ -907,16 +894,16 @@ function pickArchetype(chapter: number, offset: number): Archetype {
   }
   if (subChapter === 6) {
     const list: Archetype[] = [
-      'hydraulicLift',
-      'bascule',
-      'hydraulicLift',
-      'doubleLift',
-      'swing',
-      'bascule',
-      'hydraulicLift',
-      'doubleLift',
-      'swing',
-      'doubleLift',
+      'throughTruss',
+      'arch',
+      'cantilever',
+      'asymmetricTower',
+      'flood',
+      'suspension',
+      'twinPier',
+      'islandTower',
+      'steelHeavy',
+      'triplePier',
     ];
     return list[(offset + Math.floor(chapter / 10)) % 10];
   }
@@ -941,11 +928,11 @@ function pickArchetype(chapter: number, offset: number): Archetype {
       'steelHeavy',
       'flood',
       'asymmetricTower',
-      'hydraulicLift',
+      'suspension',
       'convoy',
-      'bascule',
+      'cantilever',
       'flood',
-      'doubleLift',
+      'islandTower',
       'steelHeavy',
     ];
     return list[rotOffset];
@@ -954,13 +941,13 @@ function pickArchetype(chapter: number, offset: number): Archetype {
   if (offset === 9) return 'triplePier';
   const list: Archetype[] = [
     'splitHeight',
-    'bascule',
+    'asymmetricTower',
     'flood',
-    'hydraulicLift',
+    'suspension',
     'mountainPass',
-    'doubleLift',
+    'cantilever',
     'deepValley',
-    'swing',
+    'steelHeavy',
     'flood',
     'triplePier',
   ];
@@ -978,11 +965,6 @@ function pickVehicleTypes(chapter: number, offset: number, arch: Archetype): Veh
   if ((chapter === 9 || chapter === 19 || chapter === 29) && offset === 9) {
     // Biome Grand Finales (L100, L200, L300): 4-vehicle ultra-heavy armada
     return ['suv', 'van', 'truck', 'truck'];
-  }
-  if (arch === 'hydraulicLift' || arch === 'bascule' || arch === 'doubleLift' || arch === 'swing') {
-    if (progChapter >= 9) return ['van', 'truck'];
-    if (progChapter >= 8) return ['suv', 'car'];
-    return offset % 2 === 0 ? ['car', 'suv'] : ['van'];
   }
   if (arch === 'flood') {
     return progChapter >= 9 ? ['suv', 'van', 'truck'] : ['suv', 'van'];
@@ -1249,10 +1231,6 @@ export function generateExtraLevels(): LevelDef[] {
     else if (arch === 'splitHeight') panels = progChapter >= 9 ? 11 : 7 + Math.min(3, Math.floor(progChapter / 3)); // 14-22m
     else if (arch === 'deepValley') panels = 9 + Math.min(3, Math.floor(progChapter / 3)); // 18-24m
     else if (arch === 'mountainPass') panels = progChapter >= 9 ? 12 : 8 + Math.min(3, Math.floor(progChapter / 3)); // 16-24m
-    else if (arch === 'hydraulicLift') panels = progChapter >= 9 ? 10 + ((offset + biomeIdx) % 3) : progChapter >= 8 ? 8 + ((offset + biomeIdx) % 3) : 6 + (offset >= 5 ? 2 : 0) + (biomeIdx === 1 ? 1 : biomeIdx === 2 ? (offset % 2 === 0 ? 1 : 3) : 0);
-    else if (arch === 'bascule') panels = progChapter >= 9 ? 10 + ((offset + biomeIdx * 2) % 3) : progChapter >= 8 ? 8 + ((offset + biomeIdx * 2) % 3) : 6 + (offset >= 4 ? 2 : 0) + (biomeIdx === 1 ? 1 : biomeIdx === 2 ? (offset % 2 === 0 ? 1 : 3) : 0);
-    else if (arch === 'doubleLift') panels = progChapter >= 9 ? 10 + ((offset * 2 + biomeIdx) % 3) : progChapter >= 8 ? 8 + ((offset * 2 + biomeIdx) % 3) : 6 + (offset >= 6 ? 2 : 0) + (biomeIdx === 1 ? 1 : biomeIdx === 2 ? (offset % 2 === 0 ? 1 : 3) : 0);
-    else if (arch === 'swing') panels = progChapter >= 9 ? 10 + ((offset + biomeIdx * 2) % 3) : progChapter >= 8 ? 8 + ((offset + biomeIdx * 2) % 3) : 6 + (offset >= 5 ? 2 : 0) + (biomeIdx === 1 ? 1 : biomeIdx === 2 ? (offset % 2 === 0 ? 1 : 3) : 0);
     else if (arch === 'flood') panels = progChapter >= 9 ? 11 : 7 + Math.min(3, Math.floor(progChapter / 3));
 
     if (isBiomeFinale) {
@@ -1513,9 +1491,19 @@ export function generateExtraLevels(): LevelDef[] {
         addTowerCliff(-halfSpan, towerTopY, 0, 0.38);
         addTowerCliff(halfSpan, towerTopY, 0, 0.38);
       }
-      const addMidC = span >= 16;
+      const useTwinCantPiers = span >= 20;
+      const addMidC = !useTwinCantPiers && span >= 16;
       const midCX = deckXs[Math.floor(panels / 2)];
-      if (addMidC) {
+      const cp1X = deckXs[Math.max(2, Math.floor(panels / 3))];
+      const cp2X = deckXs[Math.min(panels - 2, Math.ceil((panels * 2) / 3))];
+      if (useTwinCantPiers) {
+        anchors.push(
+          { id: 'a_ct_p1', x: cp1X, y: 2.5, fixed: true, anchorKind: 'rock' },
+          { id: 'a_ct_p2', x: cp2X, y: 2.5, fixed: true, anchorKind: 'rock' }
+        );
+        addPierCliff(cp1X, 2.5, 0.6);
+        addPierCliff(cp2X, 2.5, 0.6);
+      } else if (addMidC) {
         anchors.push({ id: 'a_ct_mid', x: midCX, y: 2.5, fixed: true, anchorKind: 'rock' });
         addPierCliff(midCX, 2.5, 0.6);
       }
@@ -1535,7 +1523,10 @@ export function generateExtraLevels(): LevelDef[] {
         { ax: -halfSpan, ay: leftRockY, bx: -halfSpan + 2, by: 0, material: lUseSteel ? 'steel' : 'wood' },
         { ax: halfSpan, ay: rightRockY, bx: halfSpan - 2, by: 0, material: rUseSteel ? 'steel' : 'wood' },
       ];
-      if (addMidC) {
+      if (useTwinCantPiers) {
+        addPierBraces(cp1X, 2.5, 'steel');
+        addPierBraces(cp2X, 2.5, 'steel');
+      } else if (addMidC) {
         addPierBraces(midCX, 2.5, 'steel');
       }
       if (addBackstay) {
@@ -1569,9 +1560,19 @@ export function generateExtraLevels(): LevelDef[] {
       );
       addTowerCliff(tx, towerTopY, 0, 0.48);
 
-      // Extra mid pier on wide asymmetric spans (16m+)
-      const midPierX = span >= 16 ? deckXs[Math.floor(panels / 2)] : null;
-      if (midPierX !== null) {
+      // Interior pier(s) on wide asymmetric spans (single at 16m+, twin at 20m+)
+      const useTwinAsymPiers = span >= 20;
+      const midPierX = !useTwinAsymPiers && span >= 16 ? deckXs[Math.floor(panels / 2)] : null;
+      const ap1X = deckXs[Math.max(2, Math.floor(panels / 3))];
+      const ap2X = deckXs[Math.min(panels - 2, Math.ceil((panels * 2) / 3))];
+      if (useTwinAsymPiers) {
+        anchors.push(
+          { id: 'a_asym_p1', x: ap1X, y: 2.5, fixed: true, anchorKind: 'rock' },
+          { id: 'a_asym_p2', x: ap2X, y: 2.5, fixed: true, anchorKind: 'rock' }
+        );
+        addPierCliff(ap1X, 2.5, 0.6);
+        addPierCliff(ap2X, 2.5, 0.6);
+      } else if (midPierX !== null) {
         anchors.push({ id: 'a_asym_pier', x: midPierX, y: 2.5, fixed: true, anchorKind: 'rock' });
         addPierCliff(midPierX, 2.5, 0.6);
       }
@@ -1590,7 +1591,10 @@ export function generateExtraLevels(): LevelDef[] {
         { ax: oppX, ay: oppRockY, bx: oppX - side * 2, by: 0, material: 'steel' },
         { ax: tx, ay: towerRockY, bx: tx - side * 2, by: 0, material: 'steel' },
       ];
-      if (midPierX !== null) {
+      if (useTwinAsymPiers) {
+        addPierBraces(ap1X, 2.5, 'steel');
+        addPierBraces(ap2X, 2.5, 'steel');
+      } else if (midPierX !== null) {
         addPierBraces(midPierX, 2.5, 'steel');
       }
       // Radiating stay cables attach strictly to steel top chord (52 kN) so road deck (26 kN) stays safe under crosswind
@@ -1984,10 +1988,6 @@ export function generateExtraLevels(): LevelDef[] {
       ];
       mountTag = `Fels ${leftRockY.toFixed(1)}/${rightRockY.toFixed(1)} m`;
       hint = 'Hohe Geschwindigkeit verlangt eine absolut biegesteife Fahrbahn ohne Durchhang.';
-    } else if (arch === 'hydraulicLift' || arch === 'bascule' || arch === 'doubleLift' || arch === 'swing') {
-      // Handled by dedicated physically-verified hydraulic template builder below
-      archLabel = 'Hydraulikbrücke';
-      availableMaterials = ['road', 'wood', 'steel', 'cable'];
     } else if (arch === 'uphill' || arch === 'downhill' || arch === 'splitHeight' || arch === 'mountainPass') {
       archLabel =
         arch === 'uphill'
@@ -2119,84 +2119,18 @@ export function generateExtraLevels(): LevelDef[] {
       hint = 'Schräge Druckstreben an unterschiedlich tiefen Felsankern entlasten das Fachwerk.';
     }
 
-    // Build hydraulic template when this level uses a real actuator mechanism
-    const isHydraulic =
-      arch === 'hydraulicLift' ||
-      arch === 'bascule' ||
-      arch === 'doubleLift' ||
-      arch === 'swing';
-    let hydraulicResult: HydraulicBuildResult | null = null;
-    if (isHydraulic) {
-      const cylForce = progChapter >= 9 ? 160000 : progChapter >= 8 ? 140000 : 120000;
-      const dur = 1.15 + (offset % 3) * 0.15;
-      const hydRockOpts = [1.75, 2.0, 2.25, 2.5, 2.75];
-      const hydLRY = hydRockOpts[(idx * 3 + chapter + biomeIdx) % hydRockOpts.length];
-      const hydRRY = hydRockOpts[(idx * 5 + 2 + chapter + biomeIdx) % hydRockOpts.length];
-      if (arch === 'hydraulicLift') {
-        hydraulicResult = buildHydraulicLiftBridge({
-          halfSpan,
-          liftHalfW: halfSpan >= 8 ? ((idx + biomeIdx) % 2 === 0 ? 3 : 2) : halfSpan >= 7 ? 3 : 2,
-          liftDrop: 1.35 + (offset % 2) * 0.35,
-          cylinderMaxForce: cylForce,
-          liftDuration: dur,
-          heavy: progChapter >= 8,
-          leftRockY: hydLRY,
-          rightRockY: hydRRY,
-        });
-      } else if (arch === 'bascule') {
-        hydraulicResult = buildBasculeBridge({
-          halfSpan,
-          leafLength: 4.0,
-          openAngleDeg: 18 + (offset % 3) * 4,
-          cylinderMaxForce: cylForce,
-          duration: dur,
-          heavy: progChapter >= 8,
-          side: (idx + biomeIdx) % 2 === 0 ? 'left' : 'right',
-          oppRockY: hydLRY,
-        });
-      } else if (arch === 'doubleLift') {
-        hydraulicResult = buildDoubleLiftBridge({
-          halfSpan,
-          openAngleDeg: 16 + (offset % 2) * 5,
-          cylinderMaxForce: cylForce,
-          duration: dur,
-        });
-      } else {
-        hydraulicResult = buildSwingBridge({
-          halfSpan,
-          tiltDeg: 11 + (offset % 3) * 2,
-          cylinderMaxForce: cylForce,
-          duration: dur,
-        });
-      }
-      // Replace anchors & attach hydraulic piers/towers
-      anchors.length = 0;
-      anchors.push(...hydraulicResult.anchors);
-      for (const pp of hydraulicResult.pierPositions) {
-        addPierCliff(pp.x, pp.y, pp.halfWidth);
-      }
-      for (const tp of hydraulicResult.towerPositions) {
-        addTowerCliff(tp.x, tp.topY, tp.baseY, tp.halfW);
-      }
-      archLabel = hydraulicResult.archLabel;
-      mountTag = hydraulicResult.mountTag;
-      hint = hydraulicResult.hint;
-    }
-
-    const solution = hydraulicResult ? hydraulicResult.solution : buildBlueprint(anchors, specs);
+    const solution = buildBlueprint(anchors, specs);
     const solutionCost = calculateBridgeCost(solution);
     // Drastically tighter budget headroom as levels climb (1.28x in Ch0 -> 1.04x in Ch9 -> 1.03x on Finales!)
     const headroom =
       isBiomeFinale
         ? 1.03
-        : isHydraulic
-          ? 1.12
-          : [1.28, 1.22, 1.18, 1.14, 1.11, 1.09, 1.07, 1.06, 1.05, 1.04][progChapter] ?? 1.04;
+        : [1.28, 1.22, 1.18, 1.14, 1.11, 1.09, 1.07, 1.06, 1.05, 1.04][progChapter] ?? 1.04;
     const budget = Math.ceil((solutionCost * headroom) / 100) * 100;
 
     // Spawn vehicles queued along left approach road with drastic progressive weight scaling
     const speedScale = arch === 'highSpeed' ? 1.5 : 0.98 + (offset % 3) * 0.05;
-    const baseDelay = isHydraulic ? 1.35 : 0;
+    const baseDelay = 0;
     const vehicles: VehicleSpec[] = [];
     let cursorX = -(halfSpan + 3.2);
     vehicleTypes.forEach((vt, vi) => {
@@ -2261,10 +2195,9 @@ export function generateExtraLevels(): LevelDef[] {
       arch === 'splitHeight' ||
       arch === 'mountainPass';
     const isDeepCanyon = arch === 'deepValley';
-    // Allow progressive elevation differences across nearly all non-hydraulic archetypes
+    // Allow progressive elevation differences across nearly all archetypes
     // (pure cable-stayed single-tower / suspension decks stay level unless deepValley)
     const canSlope =
-      !isHydraulic &&
       arch !== 'woodChallenge' &&
       arch !== 'asymmetricTower' &&
       arch !== 'suspension' &&
@@ -2387,25 +2320,7 @@ export function generateExtraLevels(): LevelDef[] {
     const chapterElevBase = [0.75, 1.15, 1.6, 2.05, 2.5, 3.1, 3.4, 3.8, 4.3, 4.9][progChapter] ?? 4.9;
     const chapterElevSpread = (offset % 3) * 0.28 + (idx % 2 === 0 ? 0.15 : 0);
 
-    if (isHydraulic && hydraulicResult) {
-      specialBadge = {
-        label: archLabel,
-        kind: 'hydraulic',
-      };
-      specialTag = archLabel;
-      if (progChapter >= 8 && offset % 2 === 0) {
-        waterConfig = {
-          mode: 'lock',
-          baseLevel: effectiveWaterLevel,
-          targetLevel: Math.max(2.6, effectiveWaterLevel - 1.2),
-          startTime: 0.4,
-          duration: 5.5,
-          currentForce: 0.85,
-          lockWalls: { leftX: -halfSpan + 1.2, rightX: halfSpan - 1.2 },
-          label: 'Schleusenpegel',
-        };
-      }
-    } else if (isElevArchetype) {
+    if (isElevArchetype) {
       const mag = maxSafeDelta(
         arch === 'splitHeight'
           ? chapterElevBase + 0.35 + chapterElevSpread * 0.6
@@ -2550,9 +2465,9 @@ export function generateExtraLevels(): LevelDef[] {
     }
     prevSpecialTag = specialTag;
 
-    // Progressive ambient elevation variation on eligible non-elevation, non-hydraulic levels
+    // Progressive ambient elevation variation on eligible non-elevation levels
     // so height differences visibly grow across the ENTIRE campaign (not only in Chapter 5!)
-    if (!elevation && canSlope && !isBiomeFinale && !isHydraulic) {
+    if (!elevation && canSlope && !isBiomeFinale) {
       const shouldAddRelief = isDeepCanyon || (progChapter >= 1 && (idx + chapter) % 2 === 0);
       if (shouldAddRelief) {
         const mag = maxSafeDelta(
@@ -2581,12 +2496,11 @@ export function generateExtraLevels(): LevelDef[] {
     }
 
     // Generate creative, unusual bonus stars (high apexes, canyon bottoms, behind climbs,
-    // between elevation tiers, near hydraulic platforms) across ~70% of all levels!
+    // between elevation tiers) across ~70% of all levels!
     const leftBaseY = elevation?.leftY ?? 0;
     const rightBaseY = elevation?.rightY ?? 0;
     const wantStars =
       specialPick === 'stars' ||
-      isHydraulic ||
       isElevArchetype ||
       isDeepCanyon ||
       isBiomeFinale ||
@@ -2611,112 +2525,31 @@ export function generateExtraLevels(): LevelDef[] {
         chapter: progChapter,
         seed: levelNum * 17 + chapter * 7,
         count: starCount,
-        isHydraulic,
         archetype: arch,
       });
     }
 
-    // Lock pre-placed actuators on hydraulic bridges and include them in starterBlueprint
-    const preplacedHydraulics: HydraulicActuatorDef[] | undefined =
-      isHydraulic && hydraulicResult?.hydraulics && hydraulicResult.hydraulics.length > 0
-        ? hydraulicResult.hydraulics.map((h) => ({ ...h, locked: true }))
-        : undefined;
+    let starterPattern: StarterPattern =
+      specialPick === 'ruin'
+        ? 'ruinAbutments'
+        : isBiomeFinale
+          ? 'pierStruts'
+          : STARTER_PATTERNS[(idx * 3 + offset) % STARTER_PATTERNS.length];
 
-    // Assign strategic hydraulic policy across the campaign:
-    // - Early chapters (1-2): classic pure bridges ('disabled'), rare optional showcase
-    // - Mid chapters: mix of 'disabled', 'optional', 'limited' (max 1-2) and 'preplaced'
-    // - Late chapters: combined 'preplaced', 'required' (+1 extra cylinder), 'puzzle', 'limited', 'optional'
-    let hydraulicMode: HydraulicMode = 'disabled';
-    let hydraulicEnabled = false;
-    let hydraulicRequired = false;
-    let hydraulicPlacementAllowed = false;
-    let maxHydraulicCylinders = 0;
-
-    if (isHydraulic && preplacedHydraulics) {
-      hydraulicEnabled = true;
-      hydraulicRequired = true;
-      if (arch === 'swing' || (arch === 'doubleLift' && progChapter >= 8 && idx % 2 === 1)) {
-        hydraulicMode = 'puzzle';
-        hydraulicPlacementAllowed = false;
-        maxHydraulicCylinders = 0;
-      } else if (progChapter >= 7 && idx % 2 === 0) {
-        hydraulicMode = 'required';
-        hydraulicPlacementAllowed = true;
-        maxHydraulicCylinders = 1;
-      } else {
-        hydraulicMode = 'preplaced';
-        hydraulicPlacementAllowed = false;
-        maxHydraulicCylinders = 0;
-      }
-    } else if (isBiomeFinale) {
-      hydraulicMode = 'limited';
-      hydraulicEnabled = true;
-      hydraulicRequired = false;
-      hydraulicPlacementAllowed = true;
-      maxHydraulicCylinders = 2;
-    } else if (progChapter <= 1) {
-      hydraulicMode = 'disabled';
-      hydraulicEnabled = false;
-      hydraulicRequired = false;
-      hydraulicPlacementAllowed = false;
-      maxHydraulicCylinders = 0;
-    } else if (
-      arch !== 'woodChallenge' &&
-      (idx % 5 === 3 || (progChapter >= 7 && idx % 6 === 0))
-    ) {
-      hydraulicMode = 'limited';
-      hydraulicEnabled = true;
-      hydraulicRequired = false;
-      hydraulicPlacementAllowed = true;
-      maxHydraulicCylinders = progChapter < 6 ? 1 : 2;
-    } else if (
-      arch !== 'woodChallenge' &&
-      (idx % 3 === 1 ||
-        arch === 'pier' ||
-        arch === 'twinPier' ||
-        arch === 'uphill' ||
-        arch === 'downhill' ||
-        arch === 'splitHeight' ||
-        arch === 'deepValley')
-    ) {
-      hydraulicMode = 'optional';
-      hydraulicEnabled = true;
-      hydraulicRequired = false;
-      hydraulicPlacementAllowed = true;
-      maxHydraulicCylinders = 2;
+    const hasCable = solution.members.some((m) => m.material === 'cable');
+    if (starterPattern === 'cableHarp' && !hasCable) starterPattern = 'zigzagTower';
+    if (starterPattern === 'pierStruts' && !hasInteriorPier) starterPattern = 'archStub';
+    if (starterPattern === prevStarterPattern) {
+      const candidates = STARTER_PATTERNS.filter(
+        (p) =>
+          p !== prevStarterPattern &&
+          (p !== 'cableHarp' || hasCable) &&
+          (p !== 'pierStruts' || hasInteriorPier)
+      );
+      starterPattern = candidates[(idx + chapter) % candidates.length] ?? 'empty';
     }
-
-    // For hydraulic bridges, preserve the full working hydraulic assembly in starterBlueprint so players
-    // can immediately test or reinforce the movable mechanism without missing nodes!
-    if (isHydraulic && hydraulicResult) {
-      starterBlueprint = {
-        nodes: solution.nodes.map((n) => ({ ...n })),
-        members: solution.members.map((m) => ({ ...m, locked: Boolean(m.movable) })),
-        ...(preplacedHydraulics ? { hydraulics: preplacedHydraulics.map((h) => ({ ...h })) } : {}),
-      };
-    } else {
-      let starterPattern: StarterPattern =
-        specialPick === 'ruin'
-          ? 'ruinAbutments'
-          : isBiomeFinale
-            ? 'pierStruts'
-            : STARTER_PATTERNS[(idx * 3 + offset) % STARTER_PATTERNS.length];
-
-      const hasCable = solution.members.some((m) => m.material === 'cable');
-      if (starterPattern === 'cableHarp' && !hasCable) starterPattern = 'zigzagTower';
-      if (starterPattern === 'pierStruts' && !hasInteriorPier) starterPattern = 'archStub';
-      if (starterPattern === prevStarterPattern) {
-        const candidates = STARTER_PATTERNS.filter(
-          (p) =>
-            p !== prevStarterPattern &&
-            (p !== 'cableHarp' || hasCable) &&
-            (p !== 'pierStruts' || hasInteriorPier)
-        );
-        starterPattern = candidates[(idx + chapter) % candidates.length] ?? 'empty';
-      }
-      prevStarterPattern = starterPattern;
-      starterBlueprint = extractStarterBlueprint(starterPattern, solution, anchors, halfSpan);
-    }
+    prevStarterPattern = starterPattern;
+    starterBlueprint = extractStarterBlueprint(starterPattern, solution, anchors, halfSpan);
 
     // Explicitly populate vehicle startY & goalY from real terrain segments
     for (const v of vehicles) {
@@ -2801,15 +2634,6 @@ export function generateExtraLevels(): LevelDef[] {
       skyMood,
       waterDecor,
       bonusStars,
-      hydraulics: preplacedHydraulics,
-      preplacedHydraulics,
-      hydraulicMode,
-      hydraulicEnabled,
-      hydraulicRequired,
-      hydraulicPlacementAllowed,
-      maxHydraulicCylinders,
-      pivots: hydraulicResult?.pivots,
-      movableDecks: hydraulicResult?.movableDecks,
       waterConfig,
     };
 
