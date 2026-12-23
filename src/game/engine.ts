@@ -582,6 +582,46 @@ export class BridgeGameEngine {
     return { pos: snapToGrid(clamped), node: null };
   }
 
+  private canMoveNodeTo(nodeId: string, position: Vec2): boolean {
+    const nodeMap = new Map(this.blueprint.nodes.map((node) => [node.id, node]));
+    const movedNode = nodeMap.get(nodeId);
+    if (!movedNode) return false;
+
+    const getLength = (aId: string, bId: string): number | null => {
+      const a = aId === nodeId ? position : nodeMap.get(aId);
+      const b = bId === nodeId ? position : nodeMap.get(bId);
+      if (!a || !b) return null;
+      return Math.hypot(b.x - a.x, b.y - a.y);
+    };
+
+    // Moving a shared node must never stretch any connected member beyond
+    // its material's engineering limits (or collapse it below its minimum).
+    for (const member of this.blueprint.members) {
+      if (member.a !== nodeId && member.b !== nodeId) continue;
+      const length = getLength(member.a, member.b);
+      if (length === null) return false;
+      const spec = MATERIALS[member.material];
+      if (length < spec.minLength - 0.001 || length > spec.maxLength + 0.001) {
+        return false;
+      }
+    }
+
+    // Hydraulics have their own fixed physical length limits.
+    for (const hydraulic of this.blueprint.hydraulics ?? []) {
+      if (hydraulic.a !== nodeId && hydraulic.b !== nodeId) continue;
+      const length = getLength(hydraulic.a, hydraulic.b);
+      if (
+        length === null ||
+        length < hydraulic.minLength - 0.001 ||
+        length > hydraulic.maxLength + 0.001
+      ) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   private addMemberBetween(start: { id?: string; pos: Vec2 }, end: { id?: string; pos: Vec2 }, material: MaterialType) {
     const validation = validateMember(
       start.pos,
@@ -840,9 +880,13 @@ export class BridgeGameEngine {
       const node = this.blueprint.nodes.find((n) => n.id === this.movingNodeId);
       if (node && !node.fixed) {
         const snapped = snapToGrid(clampToBuildBounds(world, this.level.buildBounds));
-        node.x = snapped.x;
-        node.y = snapped.y;
-        this.emitHud(false);
+        // Reject invalid positions instead of allowing the move tool to create
+        // overlong/undersized members by dragging an existing joint.
+        if (this.canMoveNodeTo(node.id, snapped)) {
+          node.x = snapped.x;
+          node.y = snapped.y;
+          this.emitHud(false);
+        }
       }
       return;
     }
