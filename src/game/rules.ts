@@ -1,6 +1,7 @@
-import { MATERIALS } from './materials';
+import { HYDRAULIC_SPEC, MATERIALS } from './materials';
 import {
   BlueprintData,
+  HydraulicData,
   LevelDef,
   MaterialType,
   MemberData,
@@ -52,6 +53,20 @@ export function calculateMemberCost(length: number, material: MaterialType): num
   return Math.round(length * MATERIALS[material].costPerMeter);
 }
 
+export function calculateHydraulicCost(length: number): number {
+  return Math.round(HYDRAULIC_SPEC.baseCost + length * HYDRAULIC_SPEC.costPerMeter);
+}
+
+export function clampHydraulicLength(
+  value: number,
+  min: number = HYDRAULIC_SPEC.minLength,
+  max: number = HYDRAULIC_SPEC.maxLength
+): number {
+  const safeMin = Math.max(HYDRAULIC_SPEC.minLength, Math.min(HYDRAULIC_SPEC.maxLength, min));
+  const safeMax = Math.max(safeMin, Math.min(HYDRAULIC_SPEC.maxLength, max));
+  return Math.round(Math.max(safeMin, Math.min(safeMax, value)) * 100) / 100;
+}
+
 export function calculateBridgeCost(blueprint: BlueprintData): number {
   const nodeMap = new Map<string, NodeData>();
   for (const n of blueprint.nodes) nodeMap.set(n.id, n);
@@ -62,6 +77,14 @@ export function calculateBridgeCost(blueprint: BlueprintData): number {
     const b = nodeMap.get(m.b);
     if (!a || !b) continue;
     total += calculateMemberCost(distance(a, b), m.material);
+  }
+  if (blueprint.hydraulics) {
+    for (const h of blueprint.hydraulics) {
+      const a = nodeMap.get(h.a);
+      const b = nodeMap.get(h.b);
+      if (!a || !b) continue;
+      total += calculateHydraulicCost(distance(a, b));
+    }
   }
   return total;
 }
@@ -105,16 +128,60 @@ export function validateMember(
   return { ok: true, length, cost };
 }
 
+export function validateHydraulic(
+  aPos: Vec2,
+  bPos: Vec2,
+  existingHydraulics: HydraulicData[],
+  aId?: string,
+  bId?: string,
+  existingMembers?: MemberData[]
+): MemberValidation {
+  const length = distance(aPos, bPos);
+  const cost = calculateHydraulicCost(length);
+
+  if (aId && bId && aId === bId) {
+    return { ok: false, length, cost, reason: 'same-node' };
+  }
+  if (length < HYDRAULIC_SPEC.minLength) {
+    return { ok: false, length, cost, reason: 'too-short' };
+  }
+  if (length > HYDRAULIC_SPEC.maxLength + 0.001) {
+    return { ok: false, length, cost, reason: 'too-long' };
+  }
+  if (aId && bId) {
+    const dupHyd = existingHydraulics.some(
+      (h) => (h.a === aId && h.b === bId) || (h.a === bId && h.b === aId)
+    );
+    const dupMem = existingMembers?.some(
+      (m) => (m.a === aId && m.b === bId) || (m.a === bId && m.b === aId)
+    );
+    if (dupHyd || dupMem) {
+      return { ok: false, length, cost, reason: 'duplicate' };
+    }
+  }
+  return { ok: true, length, cost };
+}
+
 export function pruneOrphanNodes(blueprint: BlueprintData): BlueprintData {
   const connected = new Set<string>();
   for (const m of blueprint.members) {
     connected.add(m.a);
     connected.add(m.b);
   }
-  return {
+  if (blueprint.hydraulics) {
+    for (const h of blueprint.hydraulics) {
+      connected.add(h.a);
+      connected.add(h.b);
+    }
+  }
+  const result: BlueprintData = {
     nodes: blueprint.nodes.filter((n) => n.fixed || connected.has(n.id)),
     members: blueprint.members,
   };
+  if (blueprint.hydraulics) {
+    result.hydraulics = blueprint.hydraulics;
+  }
+  return result;
 }
 
 export function pointToSegmentDistance(p: Vec2, a: Vec2, b: Vec2): number {
@@ -144,6 +211,30 @@ export function findMemberAt(
     if (d <= bestDist) {
       bestDist = d;
       best = m;
+    }
+  }
+  return best;
+}
+
+export function findHydraulicAt(
+  pos: Vec2,
+  blueprint: BlueprintData,
+  threshold: number = 0.34
+): HydraulicData | null {
+  if (!blueprint.hydraulics || blueprint.hydraulics.length === 0) return null;
+  const nodeMap = new Map<string, NodeData>();
+  for (const n of blueprint.nodes) nodeMap.set(n.id, n);
+
+  let best: HydraulicData | null = null;
+  let bestDist = threshold;
+  for (const h of blueprint.hydraulics) {
+    const a = nodeMap.get(h.a);
+    const b = nodeMap.get(h.b);
+    if (!a || !b) continue;
+    const d = pointToSegmentDistance(pos, a, b);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = h;
     }
   }
   return best;
@@ -195,8 +286,12 @@ export function stressToColor(stress: number): string {
 }
 
 export function cloneBlueprint(bp: BlueprintData): BlueprintData {
-  return {
+  const copy: BlueprintData = {
     nodes: bp.nodes.map((n) => ({ ...n })),
     members: bp.members.map((m) => ({ ...m })),
   };
+  if (bp.hydraulics && bp.hydraulics.length > 0) {
+    copy.hydraulics = bp.hydraulics.map((h) => ({ ...h }));
+  }
+  return copy;
 }

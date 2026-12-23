@@ -202,6 +202,12 @@ export default function App() {
               onZoomIn={() => engineRef.current?.zoomBy(1.18)}
               onZoomOut={() => engineRef.current?.zoomBy(1 / 1.18)}
               onResetCamera={() => engineRef.current?.fitCamera()}
+              onUpdateHydraulic={(id, patch) => engineRef.current?.updateHydraulic(id, patch)}
+              onDeleteSelectedHydraulic={() => engineRef.current?.deleteSelectedHydraulic()}
+              onDeselectHydraulic={() => engineRef.current?.selectHydraulic(null)}
+              onSetHydraulicTargetLive={(id, target) =>
+                engineRef.current?.setHydraulicTargetLive(id, target)
+              }
             />
           )}
 

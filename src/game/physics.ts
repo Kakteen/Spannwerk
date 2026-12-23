@@ -1,8 +1,9 @@
-import { MATERIALS } from './materials';
+import { HYDRAULIC_SPEC, MATERIALS } from './materials';
 import {
   BlueprintData,
   DynamicWaterConfig,
   LevelDef,
+  SimHydraulic,
   SimMember,
   SimNode,
   SimState,
@@ -175,6 +176,7 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
       invMass: 0,
       fixed: n.fixed,
       anchorKind: n.anchorKind,
+      guideX: n.guideX,
     };
   });
 
@@ -209,6 +211,49 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
       overloadTime: 0,
       strain: 0,
     });
+  }
+
+  const hydraulics: SimHydraulic[] = [];
+  if (blueprint.hydraulics) {
+    for (const h of blueprint.hydraulics) {
+      const aIndex = idToIndex.get(h.a);
+      const bIndex = idToIndex.get(h.b);
+      if (aIndex === undefined || bIndex === undefined || aIndex === bIndex) continue;
+      const na = nodes[aIndex];
+      const nb = nodes[bIndex];
+      const restLength = Math.hypot(nb.x - na.x, nb.y - na.y);
+      if (restLength < 0.05) continue;
+
+      const halfMass = restLength * HYDRAULIC_SPEC.density * 0.5;
+      nodeMass[aIndex] += halfMass;
+      nodeMass[bIndex] += halfMass;
+
+      const minL = Math.max(HYDRAULIC_SPEC.minLength, Math.min(h.minLength, h.maxLength));
+      const maxL = Math.max(minL, Math.min(HYDRAULIC_SPEC.maxLength, h.maxLength));
+      const targetL = Math.max(minL, Math.min(maxL, h.targetLength));
+
+      hydraulics.push({
+        id: h.id,
+        aIndex,
+        bIndex,
+        restLength,
+        currentLength: restLength,
+        minLength: minL,
+        maxLength: maxL,
+        targetLength: targetL,
+        triggerMode: h.triggerMode,
+        triggered: h.triggerMode === 'immediate',
+        speed: h.speed ?? HYDRAULIC_SPEC.defaultSpeed,
+        maxForce: h.maxForce ?? HYDRAULIC_SPEC.defaultMaxForce,
+        force: 0,
+        stress: 0,
+        peakStress: 0,
+        overloadTime: 0,
+        broken: false,
+        locked: h.locked,
+        label: h.label,
+      });
+    }
   }
 
   for (let i = 0; i < nodes.length; i++) {
@@ -273,6 +318,7 @@ export function createSimulation(level: LevelDef, blueprint: BlueprintData): Sim
     levelId: level.id,
     nodes,
     members,
+    hydraulics,
     vehicles,
     terrainSegments: level.terrainSegments,
     baseWaterLevel,
@@ -434,6 +480,39 @@ export function stepSimulation(
   // Per-substep Lagrange multiplier accumulators for exact axial forces (Newtons)
   const lambdas = new Float64Array(sim.members.length);
   const stepMaxForce = new Float64Array(sim.members.length);
+  const hydLambdas = new Float64Array(sim.hydraulics.length);
+  const hydStepMaxForce = new Float64Array(sim.hydraulics.length);
+
+  // Trigger onVehicle hydraulics when any vehicle approaches their span or endpoint
+  for (let i = 0; i < sim.hydraulics.length; i++) {
+    const h = sim.hydraulics[i];
+    if (h.broken) continue;
+    if (!h.triggered) {
+      if (h.triggerMode === 'immediate') {
+        h.triggered = true;
+      } else {
+        const na = sim.nodes[h.aIndex];
+        const nb = sim.nodes[h.bIndex];
+        const minX = Math.min(na.x, nb.x) - 2.6;
+        const maxX = Math.max(na.x, nb.x) + 1.2;
+        for (let vi = 0; vi < sim.vehicles.length; vi++) {
+          const v = sim.vehicles[vi];
+          if (v.failed || v.reachedGoal) continue;
+          const leadX = Math.max(v.front.x, v.cx);
+          if (leadX >= minX && v.rear.x <= maxX) {
+            h.triggered = true;
+            sim.events.push({
+              type: 'hydraulic_trigger',
+              x: (na.x + nb.x) * 0.5,
+              y: (na.y + nb.y) * 0.5,
+              id: h.id,
+            });
+            break;
+          }
+        }
+      }
+    }
+  }
 
   const gravity = GRAVITY * (sim.gravityScale ?? 1);
   const currentWind = sim.wind
@@ -443,6 +522,21 @@ export function stepSimulation(
 
   for (let s = 0; s < SUBSTEPS; s++) {
     lambdas.fill(0);
+    hydLambdas.fill(0);
+
+    // Smoothly actuate triggered hydraulic cylinders toward their target length
+    for (let i = 0; i < sim.hydraulics.length; i++) {
+      const h = sim.hydraulics[i];
+      if (h.broken || !h.triggered) continue;
+      const clampedTarget = Math.max(h.minLength, Math.min(h.maxLength, h.targetLength));
+      const diff = clampedTarget - h.currentLength;
+      const maxDelta = h.speed * subDt;
+      if (Math.abs(diff) <= maxDelta) {
+        h.currentLength = clampedTarget;
+      } else {
+        h.currentLength += Math.sign(diff) * maxDelta;
+      }
+    }
 
     // 1. Integrate free bridge nodes (semi-implicit symplectic / XPBD prediction)
     for (let i = 0; i < sim.nodes.length; i++) {
@@ -535,6 +629,48 @@ export function stepSimulation(
         if (!b.fixed) {
           b.x += b.invMass * px;
           b.y += b.invMass * py;
+        }
+      }
+
+      // 3a-ii. Distance constraints for intact hydraulic cylinders
+      for (let i = 0; i < sim.hydraulics.length; i++) {
+        const h = sim.hydraulics[i];
+        if (h.broken) continue;
+        const a = sim.nodes[h.aIndex];
+        const b = sim.nodes[h.bIndex];
+        const wSum = a.invMass + b.invMass;
+        if (wSum === 0) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1e-7) continue;
+
+        const C = dist - h.currentLength;
+        const alpha = HYDRAULIC_SPEC.compliance / subDtSq;
+        const deltaLambda = (-C - alpha * hydLambdas[i]) / (wSum + alpha);
+        hydLambdas[i] += deltaLambda;
+
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const px = deltaLambda * nx;
+        const py = deltaLambda * ny;
+
+        if (!a.fixed) {
+          a.x -= a.invMass * px;
+          a.y -= a.invMass * py;
+        }
+        if (!b.fixed) {
+          b.x += b.invMass * px;
+          b.y += b.invMass * py;
+        }
+      }
+
+      // Enforce optional vertical elevator guideX rails on guided nodes
+      for (let i = 0; i < sim.nodes.length; i++) {
+        const n = sim.nodes[i];
+        if (!n.fixed && n.guideX !== undefined) {
+          n.x = n.guideX;
         }
       }
 
@@ -636,7 +772,12 @@ export function stepSimulation(
     // 4. Update velocities from corrected positions
     for (const n of sim.nodes) {
       if (n.fixed) continue;
-      n.vx = (n.x - n.px) / subDt;
+      if (n.guideX !== undefined) {
+        n.x = n.guideX;
+        n.vx = 0;
+      } else {
+        n.vx = (n.x - n.px) / subDt;
+      }
       n.vy = (n.y - n.py) / subDt;
       if (n.vx > MAX_NODE_SPEED) n.vx = MAX_NODE_SPEED;
       else if (n.vx < -MAX_NODE_SPEED) n.vx = -MAX_NODE_SPEED;
@@ -663,13 +804,21 @@ export function stepSimulation(
       }
     }
 
-    // 5. Track peak member axial forces in this substep
+    // 5. Track peak member & hydraulic axial forces in this substep
     for (let i = 0; i < sim.members.length; i++) {
       const m = sim.members[i];
       if (m.broken) continue;
       const f = -lambdas[i] / subDtSq;
       if (Math.abs(f) > Math.abs(stepMaxForce[i])) {
         stepMaxForce[i] = f;
+      }
+    }
+    for (let i = 0; i < sim.hydraulics.length; i++) {
+      const h = sim.hydraulics[i];
+      if (h.broken) continue;
+      const f = -hydLambdas[i] / subDtSq;
+      if (Math.abs(f) > Math.abs(hydStepMaxForce[i])) {
+        hydStepMaxForce[i] = f;
       }
     }
   }
@@ -719,6 +868,37 @@ export function stepSimulation(
           x: midX,
           y: midY,
           material: m.material,
+          force: Math.abs(force),
+        });
+      }
+    }
+  }
+
+  for (let i = 0; i < sim.hydraulics.length; i++) {
+    const h = sim.hydraulics[i];
+    if (h.broken) continue;
+    const a = sim.nodes[h.aIndex];
+    const b = sim.nodes[h.bIndex];
+    const force = hydStepMaxForce[i];
+    h.force = force;
+    const rawStress = Math.abs(force) / Math.max(1, h.maxForce);
+    h.stress = h.stress * 0.65 + rawStress * 0.35;
+    if (rawStress > h.peakStress) h.peakStress = rawStress;
+    if (h.stress > frameMaxStress) frameMaxStress = h.stress;
+
+    if (allowBreak) {
+      if (rawStress >= 1.0) {
+        h.overloadTime += dt;
+      } else {
+        h.overloadTime = Math.max(0, h.overloadTime - dt * 2.0);
+      }
+      if (h.overloadTime >= OVERLOAD_GRACE_TIME * 1.4 || rawStress >= INSTANT_BREAK_STRESS * 1.1) {
+        h.broken = true;
+        sim.brokenCount++;
+        sim.events.push({
+          type: 'hydraulic_break',
+          x: (a.x + b.x) * 0.5,
+          y: (a.y + b.y) * 0.5,
           force: Math.abs(force),
         });
       }

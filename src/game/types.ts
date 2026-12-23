@@ -1,6 +1,14 @@
 export type MaterialType = 'road' | 'wood' | 'steel' | 'cable';
 
-export type ToolType = MaterialType | 'erase' | 'move';
+export type ToolType = MaterialType | 'hydraulic' | 'erase' | 'move';
+
+export type HydraulicTriggerMode = 'immediate' | 'onVehicle';
+
+export type HydraulicPolicyMode = 'forbidden' | 'optional' | 'required' | 'preplaced';
+
+export type HydraulicAttachmentMode = 'free' | 'anchorsOnly' | 'presetPairs';
+
+export type HydraulicChallengeKind = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 export type GameScreen = 'title' | 'playing' | 'paused' | 'victory' | 'failed';
 
@@ -20,6 +28,8 @@ export interface NodeData {
   fixed: boolean;
   /** Optional anchor styling category for cliff/tower/pier pins */
   anchorKind?: 'road' | 'rock' | 'tower';
+  /** Optional vertical elevator shaft X-rail guide (keeps platform nodes aligned horizontally) */
+  guideX?: number;
 }
 
 export interface MemberData {
@@ -31,9 +41,35 @@ export interface MemberData {
   locked?: boolean;
 }
 
+export interface HydraulicData {
+  id: string;
+  a: string;
+  b: string;
+  minLength: number;
+  maxLength: number;
+  targetLength: number;
+  triggerMode: HydraulicTriggerMode;
+  /** Pre-placed fixed hydraulic cylinder that cannot be deleted */
+  locked?: boolean;
+  /** Optional force limit override in Newtons */
+  maxForce?: number;
+  /** Optional actuation speed override in m/s */
+  speed?: number;
+  /** Optional user-friendly identifier shown in hydraulic settings */
+  label?: string;
+}
+
+export interface HydraulicPolicyConfig {
+  mode: HydraulicPolicyMode;
+  attachmentMode?: HydraulicAttachmentMode;
+  maxCount?: number;
+  allowedPairs?: Array<[string, string]>;
+}
+
 export interface BlueprintData {
   nodes: NodeData[];
   members: MemberData[];
+  hydraulics?: HydraulicData[];
 }
 
 export interface VehicleSpec {
@@ -359,6 +395,10 @@ export interface LevelDef {
   difficulty?: number;
   /** Optional engineering task description */
   taskDescription?: string;
+  /** Optional hydraulic cylinder placement policy */
+  hydraulicPolicy?: HydraulicPolicyConfig;
+  /** Optional hydraulic puzzle archetype identifier */
+  hydraulicChallengeKind?: HydraulicChallengeKind;
 }
 
 export interface MaterialSpec {
@@ -389,6 +429,7 @@ export interface SimNode {
   invMass: number;
   fixed: boolean;
   anchorKind?: 'road' | 'rock' | 'tower';
+  guideX?: number;
 }
 
 export interface SimMember {
@@ -408,6 +449,28 @@ export interface SimMember {
   overloadTime: number;
   /** Current raw strain ratio */
   strain: number;
+}
+
+export interface SimHydraulic {
+  id: string;
+  aIndex: number;
+  bIndex: number;
+  restLength: number;
+  currentLength: number;
+  minLength: number;
+  maxLength: number;
+  targetLength: number;
+  triggerMode: HydraulicTriggerMode;
+  triggered: boolean;
+  speed: number;
+  maxForce: number;
+  force: number;
+  stress: number;
+  peakStress: number;
+  overloadTime: number;
+  broken: boolean;
+  locked?: boolean;
+  label?: string;
 }
 
 export interface SimWheel {
@@ -445,6 +508,8 @@ export interface SimVehicle {
 
 export type SimEvent =
   | { type: 'break'; x: number; y: number; material: MaterialType; force: number }
+  | { type: 'hydraulic_break'; x: number; y: number; force: number }
+  | { type: 'hydraulic_trigger'; x: number; y: number; id: string }
   | { type: 'splash'; x: number; y: number; intensity: number }
   | { type: 'star'; x: number; y: number }
   | { type: 'goal'; x: number; y: number; vehicleId: string }
@@ -455,6 +520,7 @@ export interface SimState {
   levelId: string;
   nodes: SimNode[];
   members: SimMember[];
+  hydraulics: SimHydraulic[];
   vehicles: SimVehicle[];
   terrainSegments: TerrainSegment[];
   baseWaterLevel: number;
@@ -537,6 +603,35 @@ export interface HudSnapshot {
   specialBadge?: SpecialBadge;
   starsCollected: number;
   starsTotal: number;
+  hydraulicEnabled: boolean;
+  hydraulicToolAllowed: boolean;
+  hydraulicPolicyMode: HydraulicPolicyMode;
+  hydraulicCount: number;
+  hydraulicMaxCount: number | null;
+  selectedHydraulicId: string | null;
+  selectedHydraulic: {
+    id: string;
+    currentLength: number;
+    minLength: number;
+    maxLength: number;
+    targetLength: number;
+    triggerMode: HydraulicTriggerMode;
+    locked: boolean;
+    label?: string;
+  } | null;
+  hydraulics: Array<{
+    id: string;
+    label: string;
+    currentLength: number;
+    minLength: number;
+    maxLength: number;
+    targetLength: number;
+    triggerMode: HydraulicTriggerMode;
+    triggered: boolean;
+    stress: number;
+    broken: boolean;
+    locked: boolean;
+  }>;
   outcome: null | {
     kind: 'victory' | 'failed';
     cost: number;

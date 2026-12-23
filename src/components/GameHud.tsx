@@ -27,10 +27,11 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { MATERIALS } from '../game/materials';
+import { HYDRAULIC_SPEC, MATERIALS } from '../game/materials';
 import { formatCurrency } from '../game/rules';
 import {
   HudSnapshot,
+  HydraulicTriggerMode,
   MaterialType,
   SEASONS,
   SpecialBadge,
@@ -67,6 +68,13 @@ interface GameHudProps {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onResetCamera?: () => void;
+  onUpdateHydraulic?: (
+    id: string,
+    patch: { minLength?: number; maxLength?: number; targetLength?: number; triggerMode?: HydraulicTriggerMode }
+  ) => void;
+  onDeleteSelectedHydraulic?: () => void;
+  onDeselectHydraulic?: () => void;
+  onSetHydraulicTargetLive?: (id: string, targetLength: number) => void;
 }
 
 function MaterialSwatch({ material }: { material: MaterialType }) {
@@ -105,6 +113,17 @@ function MaterialSwatch({ material }: { material: MaterialType }) {
   );
 }
 
+function HydraulicSwatch() {
+  return (
+    <svg viewBox="0 0 28 14" className="w-7 h-3.5 shrink-0" aria-hidden="true">
+      <line x1="2" y1="7" x2="26" y2="7" stroke="#1e293b" strokeWidth="3.2" strokeLinecap="round" />
+      <line x1="14" y1="7" x2="25" y2="7" stroke="#cbd5e1" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="2" y="3.5" width="13" height="7" rx="1.6" fill={HYDRAULIC_SPEC.color} stroke="#0f172a" strokeWidth="1.1" />
+      <rect x="13" y="2.8" width="2.8" height="8.4" rx="0.6" fill={HYDRAULIC_SPEC.accentColor} stroke="#0f172a" strokeWidth="0.9" />
+    </svg>
+  );
+}
+
 export function GameHud({
   snapshot,
   onSelectTool,
@@ -123,6 +142,10 @@ export function GameHud({
   onZoomIn,
   onZoomOut,
   onResetCamera,
+  onUpdateHydraulic,
+  onDeleteSelectedHydraulic,
+  onDeselectHydraulic,
+  onSetHydraulicTargetLive,
 }: GameHudProps) {
   const isBuild = snapshot.mode === 'build';
   const budgetPct = Math.min(100, Math.round((snapshot.cost / Math.max(1, snapshot.budget)) * 100));
@@ -434,6 +457,90 @@ export function GameHud({
           </div>
         )}
 
+        {isBuild && snapshot.selectedHydraulic && (
+          <div
+            data-testid="hydraulic-inspector"
+            className="hud-panel pointer-events-auto rounded-xl px-3.5 py-2 flex flex-wrap items-center gap-3 text-xs text-[#142d42] shadow-md max-w-full"
+          >
+            <span className="font-display font-bold text-[#0f766e] whitespace-nowrap">
+              {snapshot.selectedHydraulic.label ?? 'Hydraulik'}
+            </span>
+            <div className="h-4 w-px bg-[#1e3a52]/14 hidden sm:block" aria-hidden="true" />
+            <label className="flex items-center gap-2 whitespace-nowrap">
+              <span className="text-[#5c7388] font-medium">Ziel</span>
+              <input
+                type="range"
+                data-testid="hydraulic-target-slider"
+                min={snapshot.selectedHydraulic.minLength}
+                max={snapshot.selectedHydraulic.maxLength}
+                step={0.1}
+                value={snapshot.selectedHydraulic.targetLength}
+                onChange={(e) =>
+                  onUpdateHydraulic?.(snapshot.selectedHydraulic!.id, {
+                    targetLength: parseFloat(e.target.value),
+                  })
+                }
+                className="w-24 accent-[#0f766e] cursor-pointer"
+              />
+              <span className="font-mono font-semibold tabular-nums w-11 text-right">
+                {snapshot.selectedHydraulic.targetLength.toFixed(1).replace('.', ',')} m
+              </span>
+            </label>
+            <div className="flex items-center gap-1 rounded-lg bg-[#1e3a52]/8 p-0.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateHydraulic?.(snapshot.selectedHydraulic!.id, {
+                    triggerMode: 'onVehicle',
+                  })
+                }
+                className={`hud-btn cursor-pointer px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  snapshot.selectedHydraulic.triggerMode === 'onVehicle'
+                    ? 'bg-[#0f766e] text-white'
+                    : 'text-[#335069] hover:bg-white/50'
+                }`}
+              >
+                Bei Fahrzeug
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateHydraulic?.(snapshot.selectedHydraulic!.id, {
+                    triggerMode: 'immediate',
+                  })
+                }
+                className={`hud-btn cursor-pointer px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  snapshot.selectedHydraulic.triggerMode === 'immediate'
+                    ? 'bg-[#0f766e] text-white'
+                    : 'text-[#335069] hover:bg-white/50'
+                }`}
+              >
+                Sofort
+              </button>
+            </div>
+            {!snapshot.selectedHydraulic.locked && (
+              <button
+                type="button"
+                data-testid="hydraulic-delete-btn"
+                onClick={() => onDeleteSelectedHydraulic?.()}
+                aria-label="Zylinder löschen"
+                title="Zylinder löschen"
+                className="hud-btn cursor-pointer p-1 rounded-md text-[#5c7388] hover:text-[#b91c1c] hover:bg-[#dc2626]/10"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onDeselectHydraulic?.()}
+              className="hud-btn cursor-pointer px-1.5 py-0.5 rounded text-[11px] font-semibold text-[#5c7388] hover:bg-[#1e3a52]/10"
+              aria-label="Auswahl schließen"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         {isBuild ? (
           <div className="hud-panel pointer-events-auto rounded-xl p-1.5 flex items-center gap-1 overflow-x-auto max-w-full">
             {snapshot.availableMaterials.map((mat) => {
@@ -476,6 +583,46 @@ export function GameHud({
                 </button>
               );
             })}
+
+            {snapshot.hydraulicToolAllowed && (
+              <button
+                type="button"
+                data-testid="tool-hydraulic"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onSelectTool('hydraulic');
+                }}
+                className={`hud-btn cursor-pointer flex items-center gap-2.5 px-3 py-2 rounded-lg text-left whitespace-nowrap shrink-0 border ${
+                  snapshot.activeTool === 'hydraulic'
+                    ? 'bg-[#0f766e] text-white border-[#0f766e] shadow-sm'
+                    : 'bg-transparent text-[#163047] border-transparent hover:bg-[#0f766e]/10'
+                }`}
+              >
+                <HydraulicSwatch />
+                <div>
+                  <div className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
+                    <span>{HYDRAULIC_SPEC.name}</span>
+                    <span
+                      className={`text-[10px] font-mono ${
+                        snapshot.activeTool === 'hydraulic' ? 'text-white/75' : 'text-[#5c7388]'
+                      }`}
+                    >
+                      [{HYDRAULIC_SPEC.hotkey}]
+                    </span>
+                  </div>
+                  <div
+                    className={`text-[11px] font-mono tabular-nums leading-tight mt-0.5 ${
+                      snapshot.activeTool === 'hydraulic' ? 'text-white/85' : 'text-[#5c7388]'
+                    }`}
+                  >
+                    ${HYDRAULIC_SPEC.baseCost}+{HYDRAULIC_SPEC.costPerMeter}/m
+                    {snapshot.hydraulicMaxCount !== null
+                      ? ` · ${snapshot.hydraulicCount}/${snapshot.hydraulicMaxCount}`
+                      : ''}
+                  </div>
+                </div>
+              </button>
+            )}
 
             <div className="h-8 w-px bg-[#1e3a52]/14 mx-1 shrink-0" aria-hidden="true" />
 
@@ -598,6 +745,31 @@ export function GameHud({
                 {snapshot.simSpeed}×
               </button>
             </div>
+
+            {snapshot.hydraulics.length > 0 && (
+              <div className="hud-panel-dark pointer-events-auto rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-center gap-3 text-xs text-white">
+                {snapshot.hydraulics.map((h) => (
+                  <div key={h.id} className="flex items-center gap-2 whitespace-nowrap">
+                    <span className={`font-mono font-semibold ${h.broken ? 'text-[#f87171]' : 'text-[#5eead4]'}`}>
+                      {h.label}
+                    </span>
+                    <input
+                      type="range"
+                      min={h.minLength}
+                      max={h.maxLength}
+                      step={0.1}
+                      disabled={h.broken}
+                      value={h.targetLength}
+                      onChange={(e) => onSetHydraulicTargetLive?.(h.id, parseFloat(e.target.value))}
+                      className="w-16 accent-[#14b8a6] cursor-pointer disabled:opacity-40"
+                    />
+                    <span className="font-mono tabular-nums text-[11px] text-white/85">
+                      {h.currentLength.toFixed(1).replace('.', ',')}m
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

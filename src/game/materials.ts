@@ -68,3 +68,38 @@ export const MATERIALS: Record<MaterialType, MaterialSpec> = {
 };
 
 export const MATERIAL_ORDER: MaterialType[] = ['road', 'wood', 'steel', 'cable'];
+
+export interface HydraulicSpec {
+  id: 'hydraulic';
+  name: string;
+  shortDesc: string;
+  hotkey: string;
+  baseCost: number;
+  costPerMeter: number;
+  minLength: number;
+  maxLength: number;
+  defaultSpeed: number; // m/s
+  defaultMaxForce: number; // Newtons
+  compliance: number;
+  density: number; // kg per meter
+  color: string;
+  accentColor: string;
+}
+
+export const HYDRAULIC_SPEC: HydraulicSpec = {
+  id: 'hydraulic',
+  name: 'Hydraulik',
+  shortDesc: 'Einstellbarer Hubzylinder',
+  hotkey: '5',
+  baseCost: 350,
+  costPerMeter: 280,
+  minLength: 1.0,
+  maxLength: 5.0,
+  defaultSpeed: 1.65,
+  defaultMaxForce: 88000,
+  compliance: 0.00000045,
+  density: 36,
+  color: '#0f766e',
+  accentColor: '#14b8a6',
+};
+

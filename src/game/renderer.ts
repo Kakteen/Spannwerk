@@ -6,13 +6,14 @@ import {
   drawWaterDecor,
   drawWindStreaks,
 } from './landmarks';
-import { MATERIALS } from './materials';
+import { HYDRAULIC_SPEC, MATERIALS } from './materials';
 import { ParticlePool } from './particles';
 import { sampleTerrainY } from './physics';
 import { formatCurrency, formatLength, GRID_STEP, stressToColor } from './rules';
 import {
   BlueprintData,
   getLevelSeason,
+  HydraulicData,
   LevelDef,
   MaterialType,
   MemberData,
@@ -37,7 +38,7 @@ export interface Camera {
 export interface PreviewState {
   startPos: Vec2;
   endPos: Vec2;
-  material: MaterialType;
+  material: MaterialType | 'hydraulic';
   valid: boolean;
   length: number;
   cost: number;
@@ -55,6 +56,8 @@ export interface RenderContextState {
   showGhost: boolean;
   hoveredNodeId: string | null;
   hoveredMemberId: string | null;
+  hoveredHydraulicId?: string | null;
+  selectedHydraulicId?: string | null;
   hoveredGridPos: Vec2 | null;
   preview: PreviewState | null;
   particles: ParticlePool;
@@ -265,10 +268,20 @@ export function renderFrame(ctx: CanvasRenderingContext2D, state: RenderContextS
 
   // 11. Bridge structure (either static blueprint or live simulated bridge)
   if (state.mode === 'simulating' && state.sim) {
+    drawGuideRails(ctx, state.sim.nodes, level, camera.zoom);
     drawSimulatedMembers(ctx, state.sim, state.showStress, camera.zoom);
+    drawSimulatedHydraulics(ctx, state.sim, state.showStress, state.selectedHydraulicId ?? null, camera.zoom);
     drawSimulatedNodes(ctx, state.sim, camera.zoom);
   } else {
+    drawGuideRails(ctx, state.blueprint.nodes, level, camera.zoom);
     drawBlueprintMembers(ctx, state.blueprint, state.hoveredMemberId, camera.zoom);
+    drawBlueprintHydraulics(
+      ctx,
+      state.blueprint,
+      state.hoveredHydraulicId ?? null,
+      state.selectedHydraulicId ?? null,
+      camera.zoom
+    );
     drawBlueprintNodes(ctx, state.blueprint, state.hoveredNodeId, camera.zoom);
   }
 
@@ -1533,6 +1546,19 @@ function drawGhostBlueprint(ctx: CanvasRenderingContext2D, bp: BlueprintData, zo
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
   }
+  if (bp.hydraulics) {
+    for (const h of bp.hydraulics) {
+      const a = nodeMap.get(h.a);
+      const b = nodeMap.get(h.b);
+      if (!a || !b) continue;
+      ctx.strokeStyle = 'rgba(15, 118, 110, 0.55)';
+      ctx.lineWidth = Math.max(3 / zoom, 0.14);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 
@@ -1716,6 +1742,193 @@ function drawSimulatedMembers(
   drawLayer(true);
 }
 
+function drawGuideRails(
+  ctx: CanvasRenderingContext2D,
+  nodes: ReadonlyArray<{ x: number; y: number; guideX?: number }>,
+  level: LevelDef,
+  zoom: number
+) {
+  const seen = new Set<number>();
+  for (const n of nodes) {
+    if (n.guideX === undefined) continue;
+    const gx = Math.round(n.guideX * 100) / 100;
+    if (seen.has(gx)) continue;
+    seen.add(gx);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(15, 118, 110, 0.32)';
+    ctx.lineWidth = Math.max(2 / zoom, 0.06);
+    ctx.setLineDash([0.22, 0.18]);
+    ctx.beginPath();
+    ctx.moveTo(n.guideX, level.buildBounds.minY);
+    ctx.lineTo(n.guideX, level.buildBounds.maxY);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawHydraulicCylinder(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  opts: {
+    targetLength?: number;
+    stress?: number;
+    showStress?: boolean;
+    hovered?: boolean;
+    selected?: boolean;
+    locked?: boolean;
+    triggered?: boolean;
+    zoom: number;
+  }
+) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.08) return;
+
+  const angle = Math.atan2(dy, dx);
+  const barrelLen = Math.max(0.35, len * 0.56);
+  const housingColor = opts.hovered
+    ? '#dc2626'
+    : opts.showStress && opts.stress !== undefined && opts.stress > 0.12
+      ? stressToColor(opts.stress)
+      : opts.locked
+        ? '#115e59'
+        : HYDRAULIC_SPEC.color;
+  const accentColor = opts.hovered
+    ? '#fca5a5'
+    : opts.selected
+      ? '#5eead4'
+      : opts.triggered
+        ? '#2dd4bf'
+        : HYDRAULIC_SPEC.accentColor;
+
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(angle);
+
+  // Selection or hover halo
+  if (opts.selected || opts.hovered) {
+    ctx.strokeStyle = opts.hovered ? 'rgba(220, 38, 38, 0.4)' : 'rgba(20, 184, 166, 0.52)';
+    ctx.lineWidth = 0.34;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len, 0);
+    ctx.stroke();
+  }
+
+  // Sliding chrome piston rod (full axis span)
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.14;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0.05, 0);
+  ctx.lineTo(len - 0.05, 0);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 0.085;
+  ctx.beginPath();
+  ctx.moveTo(0.05, 0);
+  ctx.lineTo(len - 0.05, 0);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.lineWidth = 0.025;
+  ctx.beginPath();
+  ctx.moveTo(barrelLen, -0.022);
+  ctx.lineTo(len - 0.1, -0.022);
+  ctx.stroke();
+
+  // Outer hydraulic barrel housing
+  const barrelH = 0.24;
+  ctx.fillStyle = housingColor;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = Math.max(1 / opts.zoom, 0.032);
+  ctx.beginPath();
+  ctx.roundRect(0.06, -barrelH * 0.5, barrelLen - 0.06, barrelH, 0.06);
+  ctx.fill();
+  ctx.stroke();
+
+  // Highlight stripe along barrel top
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.fillRect(0.14, -barrelH * 0.34, Math.max(0.1, barrelLen - 0.26), barrelH * 0.22);
+
+  // Seal collar ring at barrel exit
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(barrelLen - 0.1, -barrelH * 0.62, 0.12, barrelH * 1.24);
+  ctx.strokeRect(barrelLen - 0.1, -barrelH * 0.62, 0.12, barrelH * 1.24);
+
+  // Target length ghost tick when selected or hovered in build mode
+  if (opts.targetLength !== undefined && Math.abs(opts.targetLength - len) > 0.08) {
+    ctx.strokeStyle = 'rgba(20, 184, 166, 0.85)';
+    ctx.lineWidth = Math.max(1.5 / opts.zoom, 0.045);
+    ctx.setLineDash([0.1, 0.08]);
+    ctx.beginPath();
+    ctx.moveTo(len, 0);
+    ctx.lineTo(opts.targetLength, 0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(opts.targetLength, -0.2);
+    ctx.lineTo(opts.targetLength, 0.2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawBlueprintHydraulics(
+  ctx: CanvasRenderingContext2D,
+  bp: BlueprintData,
+  hoveredHydraulicId: string | null,
+  selectedHydraulicId: string | null,
+  zoom: number
+) {
+  if (!bp.hydraulics || bp.hydraulics.length === 0) return;
+  const nodeMap = new Map<string, NodeData>();
+  for (const n of bp.nodes) nodeMap.set(n.id, n);
+
+  for (const h of bp.hydraulics) {
+    const a = nodeMap.get(h.a);
+    const b = nodeMap.get(h.b);
+    if (!a || !b) continue;
+    drawHydraulicCylinder(ctx, a.x, a.y, b.x, b.y, {
+      targetLength: h.targetLength,
+      hovered: !h.locked && h.id === hoveredHydraulicId,
+      selected: h.id === selectedHydraulicId,
+      locked: h.locked,
+      zoom,
+    });
+  }
+}
+
+function drawSimulatedHydraulics(
+  ctx: CanvasRenderingContext2D,
+  sim: SimState,
+  showStress: boolean,
+  selectedHydraulicId: string | null,
+  zoom: number
+) {
+  for (let i = 0; i < sim.hydraulics.length; i++) {
+    const h = sim.hydraulics[i];
+    if (h.broken) continue;
+    const a = sim.nodes[h.aIndex];
+    const b = sim.nodes[h.bIndex];
+    drawHydraulicCylinder(ctx, a.x, a.y, b.x, b.y, {
+      stress: h.stress,
+      showStress,
+      selected: h.id === selectedHydraulicId,
+      locked: h.locked,
+      triggered: h.triggered,
+      zoom,
+    });
+  }
+}
+
 function drawNodePin(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1775,7 +1988,7 @@ function drawSimulatedNodes(ctx: CanvasRenderingContext2D, sim: SimState, _zoom:
 
 function drawPreviewSegment(ctx: CanvasRenderingContext2D, p: PreviewState, zoom: number) {
   const { startPos, endPos, material, valid, length, cost } = p;
-  const maxL = MATERIALS[material].maxLength;
+  const maxL = material === 'hydraulic' ? HYDRAULIC_SPEC.maxLength : MATERIALS[material].maxLength;
 
   ctx.save();
   ctx.strokeStyle = valid ? '#16a34a' : '#dc2626';
@@ -2003,4 +2216,4 @@ function drawVehicle(ctx: CanvasRenderingContext2D, v: SimVehicle, _zoom: number
   }
 }
 
-export type { MemberData };
+export type { HydraulicData, MemberData };
