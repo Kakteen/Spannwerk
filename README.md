@@ -6,8 +6,7 @@
 
 Ein 2D-Brückenbausimulator mit Echtzeit-Statik, interaktiver Bauphysik und einer Reise durch **300 Level in 30 Kapiteln**.
 
-[![Build](https://img.shields.io/github/actions/workflow/status/Kakteen/Spannwerk/ci.yml?style=flat-square&label=build)](https://github.com/Kakteen/Spannwerk/actions)
-[![License](https://img.shields.io/github/license/Kakteen/Spannwerk?style=flat-square)](LICENSE)
+[![Build](https://img.shields.io/github/actions/workflow/status/Kakteen/Spannwerk/deploy.yml?style=flat-square&label=deploy)](https://github.com/Kakteen/Spannwerk/actions)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite)](https://vite.dev/)
 
