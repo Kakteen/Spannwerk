@@ -222,155 +222,157 @@ export function GameHud({
           </div>
         </div>
 
-        {/* Top-right: Simulation action + compact square utility icons */}
-        <div className="flex items-center gap-2 pointer-events-auto">
-          <button
-            type="button"
-            data-testid="sim-toggle"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onToggleSim();
-            }}
-            className={`hud-btn cursor-pointer inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-semibold text-sm shadow-md whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e3a52] ${
-              isBuild
-                ? 'bg-[#e0533c] hover:bg-[#c8432e] text-white'
-                : 'bg-[#163047] hover:bg-[#0f2233] text-white'
-            }`}
-          >
-            {isBuild ? (
-              <>
-                <Play className="w-4 h-4 fill-current" />
-                Testen
-              </>
-            ) : (
-              <>
-                <Square className="w-3.5 h-3.5 fill-current" />
-                Stoppen
-              </>
-            )}
-          </button>
-
-          <div className="hud-panel rounded-xl p-1 flex items-center gap-0.5">
-            {isBuild && (
-              <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onUndo();
-                  }}
-                  disabled={!snapshot.canUndo}
-                  aria-label="Rückgängig"
-                  title="Rückgängig (Strg+Z)"
-                  className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8 disabled:opacity-30 disabled:cursor-default"
-                >
-                  <Undo2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onRedo();
-                  }}
-                  disabled={!snapshot.canRedo}
-                  aria-label="Wiederholen"
-                  title="Wiederholen (Strg+Umschalt+Z)"
-                  className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8 disabled:opacity-30 disabled:cursor-default"
-                >
-                  <Redo2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleGrid();
-                  }}
-                  aria-label="Raster umschalten"
-                  title="Raster (G)"
-                  className={`hud-btn cursor-pointer p-2 rounded-lg ${
-                    snapshot.showGrid
-                      ? 'bg-[#1e3a52]/12 text-[#142d42]'
-                      : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
-                  }`}
-                >
-                  <Grid3X3 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleGhost();
-                  }}
-                  aria-label="Bauvorlage anzeigen"
-                  title="Skizze zeigen (H)"
-                  className={`hud-btn cursor-pointer p-2 rounded-lg ${
-                    snapshot.showGhost
-                      ? 'bg-[#f2a900]/22 text-[#8f5d00]'
-                      : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
-                  }`}
-                >
-                  <Lightbulb className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onClear();
-                  }}
-                  disabled={snapshot.memberCount === 0}
-                  aria-label="Brücke leeren"
-                  title="Alle Elemente löschen"
-                  className="hud-btn cursor-pointer p-2 rounded-lg text-[#5c7388] hover:text-[#b91c1c] hover:bg-[#dc2626]/10 disabled:opacity-30 disabled:cursor-default"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </>
-            )}
-
+        {/* Top-right: Simulation action + compact square utility icons + zoom controls */}
+        <div className="flex flex-col md:flex-row items-end md:items-center gap-1.5 md:gap-2 pointer-events-auto">
+          <div className="flex items-center gap-2">
             <button
               type="button"
+              data-testid="sim-toggle"
               onClick={(e) => {
                 e.currentTarget.blur();
-                onToggleStress();
+                onToggleSim();
               }}
-              aria-label="Spannungsansicht"
-              title="Spannung anzeigen (S)"
-              className={`hud-btn cursor-pointer p-2 rounded-lg ${
-                snapshot.showStress
-                  ? 'bg-[#229661]/15 text-[#176843]'
-                  : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
+              className={`hud-btn cursor-pointer inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl font-semibold text-sm shadow-md whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e3a52] ${
+                isBuild
+                  ? 'bg-[#e0533c] hover:bg-[#c8432e] text-white'
+                  : 'bg-[#163047] hover:bg-[#0f2233] text-white'
               }`}
             >
-              <Activity className="w-4 h-4" />
+              {isBuild ? (
+                <>
+                  <Play className="w-4 h-4 fill-current" />
+                  Testen
+                </>
+              ) : (
+                <>
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  Stoppen
+                </>
+              )}
             </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleMute();
-              }}
-              aria-label={snapshot.muted ? 'Ton einschalten' : 'Ton stummschalten'}
-              title="Ton (M)"
-              className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
-            >
-              {snapshot.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onTogglePause();
-              }}
-              aria-label="Pause"
-              title="Pause (P)"
-              className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
-            >
-              <Pause className="w-4 h-4" />
-            </button>
+
+            <div className="hud-panel rounded-xl p-1 flex items-center gap-0.5">
+              {isBuild && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onUndo();
+                    }}
+                    disabled={!snapshot.canUndo}
+                    aria-label="Rückgängig"
+                    title="Rückgängig (Strg+Z)"
+                    className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8 disabled:opacity-30 disabled:cursor-default"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onRedo();
+                    }}
+                    disabled={!snapshot.canRedo}
+                    aria-label="Wiederholen"
+                    title="Wiederholen (Strg+Umschalt+Z)"
+                    className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8 disabled:opacity-30 disabled:cursor-default"
+                  >
+                    <Redo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onToggleGrid();
+                    }}
+                    aria-label="Raster umschalten"
+                    title="Raster (G)"
+                    className={`hud-btn cursor-pointer p-2 rounded-lg ${
+                      snapshot.showGrid
+                        ? 'bg-[#1e3a52]/12 text-[#142d42]'
+                        : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
+                    }`}
+                  >
+                    <Grid3X3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onToggleGhost();
+                    }}
+                    aria-label="Bauvorlage anzeigen"
+                    title="Skizze zeigen (H)"
+                    className={`hud-btn cursor-pointer p-2 rounded-lg ${
+                      snapshot.showGhost
+                        ? 'bg-[#f2a900]/22 text-[#8f5d00]'
+                        : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
+                    }`}
+                  >
+                    <Lightbulb className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onClear();
+                    }}
+                    disabled={snapshot.memberCount === 0}
+                    aria-label="Brücke leeren"
+                    title="Alle Elemente löschen"
+                    className="hud-btn cursor-pointer p-2 rounded-lg text-[#5c7388] hover:text-[#b91c1c] hover:bg-[#dc2626]/10 disabled:opacity-30 disabled:cursor-default"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleStress();
+                }}
+                aria-label="Spannungsansicht"
+                title="Spannung anzeigen (S)"
+                className={`hud-btn cursor-pointer p-2 rounded-lg ${
+                  snapshot.showStress
+                    ? 'bg-[#229661]/15 text-[#176843]'
+                    : 'text-[#5c7388] hover:bg-[#1e3a52]/8'
+                }`}
+              >
+                <Activity className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleMute();
+                }}
+                aria-label={snapshot.muted ? 'Ton einschalten' : 'Ton stummschalten'}
+                title="Ton (M)"
+                className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
+              >
+                {snapshot.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onTogglePause();
+                }}
+                aria-label="Pause"
+                title="Pause (P)"
+                className="hud-btn cursor-pointer p-2 rounded-lg text-[#1e3a52] hover:bg-[#1e3a52]/8"
+              >
+                <Pause className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {(onZoomIn || onZoomOut || onResetCamera) && (
-            <div className="hud-panel rounded-xl p-1 hidden md:flex items-center gap-0.5">
+            <div className="hud-panel rounded-xl p-1 flex items-center gap-0.5">
               {onZoomOut && (
                 <button
                   type="button"

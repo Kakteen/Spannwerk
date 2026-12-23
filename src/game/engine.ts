@@ -96,7 +96,16 @@ export class BridgeGameEngine {
   private dragStartNode: { id?: string; pos: Vec2; isNew: boolean } | null = null;
   private movingNodeId: string | null = null;
   private panning: { startX: number; startY: number; camX: number; camY: number } | null = null;
-  private activePointers = new Set<number>();
+  private activePointers = new Map<number, Vec2>();
+  private pinchState: { prevDist: number; prevMidX: number; prevMidY: number } | null = null;
+  private multiTouchGestureActive: boolean = false;
+  private movingNodeOrigin: { id: string; x: number; y: number } | null = null;
+  private pendingTouchErase: {
+    pointerId: number;
+    world: Vec2;
+    startTime: number;
+    committed: boolean;
+  } | null = null;
   private spaceHeld: boolean = false;
   private isErasingDrag: boolean = false;
   private nextIdCounter: number = 1;
@@ -537,18 +546,99 @@ export class BridgeGameEngine {
     return true;
   }
 
-  private onPointerDown = (e: PointerEvent) => {
-    this.activePointers.add(e.pointerId);
-    if (this.activePointers.size > 1) {
-      // Ignore multi-touch / pinch gestures
-      this.dragStartNode = null;
-      this.movingNodeId = null;
-      this.panning = null;
-      this.isErasingDrag = false;
+  private startPinchFromActivePointers() {
+    const pts = Array.from(this.activePointers.values());
+    if (pts.length < 2) {
+      this.pinchState = null;
       return;
     }
+    const p1 = pts[0];
+    const p2 = pts[1];
+    this.pinchState = {
+      prevDist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+      prevMidX: (p1.x + p2.x) * 0.5,
+      prevMidY: (p1.y + p2.y) * 0.5,
+    };
+  }
+
+  private cancelBuildInteractionForMultiTouch() {
+    this.dragStartNode = null;
+    this.panning = null;
+    this.isErasingDrag = false;
+    this.pendingTouchErase = null;
+    this.hoveredNodeId = null;
+    this.hoveredMemberId = null;
+    this.hoveredGridPos = null;
+    if (this.movingNodeId && this.movingNodeOrigin) {
+      const node = this.blueprint.nodes.find((n) => n.id === this.movingNodeOrigin!.id);
+      if (node && !node.fixed) {
+        node.x = this.movingNodeOrigin.x;
+        node.y = this.movingNodeOrigin.y;
+      }
+      if (this.undoStack.length > 0) {
+        this.undoStack.pop();
+      }
+    }
+    this.movingNodeId = null;
+    this.movingNodeOrigin = null;
+  }
+
+  private applyPinchAndPan() {
+    if (!this.pinchState || this.activePointers.size < 2) return;
+    const pts = Array.from(this.activePointers.values());
+    const p1 = pts[0];
+    const p2 = pts[1];
+    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const midX = (p1.x + p2.x) * 0.5;
+    const midY = (p1.y + p2.y) * 0.5;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const prevSx = this.pinchState.prevMidX - rect.left;
+    const prevSy = this.pinchState.prevMidY - rect.top;
+    const worldAtPrevMid = screenToWorld(prevSx, prevSy, this.camera, this.width, this.height);
+
+    if (this.pinchState.prevDist >= 10 && dist >= 10) {
+      const factor = dist / this.pinchState.prevDist;
+      this.camera.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.camera.zoom * factor));
+    }
+
+    const currSx = midX - rect.left;
+    const currSy = midY - rect.top;
+    const worldAtCurrMid = screenToWorld(currSx, currSy, this.camera, this.width, this.height);
+    this.camera.cx += worldAtPrevMid.x - worldAtCurrMid.x;
+    this.camera.cy += worldAtPrevMid.y - worldAtCurrMid.y;
+
+    // Keep camera inside generous level bounds so the bridge never gets lost off-screen
+    const b = this.level.bounds;
+    this.camera.cx = Math.max(b.minX - 10, Math.min(b.maxX + 10, this.camera.cx));
+    this.camera.cy = Math.max(b.minY - 8, Math.min(b.maxY + 8, this.camera.cy));
+
+    this.pinchState = { prevDist: dist, prevMidX: midX, prevMidY: midY };
+    this.userAdjustedCamera = true;
+    this.emitHud(false);
+  }
+
+  private onPointerDown = (e: PointerEvent) => {
+    this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
     if (this.screen !== 'playing') return;
-    this.canvas.setPointerCapture(e.pointerId);
+
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors on synthetic events
+    }
+
+    if (this.activePointers.size > 1) {
+      // Transition cleanly into two-finger pinch-zoom + pan without altering the bridge
+      this.cancelBuildInteractionForMultiTouch();
+      this.multiTouchGestureActive = true;
+      this.startPinchFromActivePointers();
+      return;
+    }
+
+    if (this.multiTouchGestureActive) return;
+
     const world = this.clientToWorld(e.clientX, e.clientY);
     this.pointerWorld = world;
 
@@ -565,16 +655,26 @@ export class BridgeGameEngine {
 
     if (this.mode !== 'build') return;
 
-    // Right click always deletes
+    // Right click always deletes immediately; touch erase defers briefly so pinch-zoom never deletes
     if (e.button === 2 || this.activeTool === 'erase') {
-      this.isErasingDrag = true;
-      this.deleteMemberAt(world);
+      if (e.pointerType === 'touch' && e.button !== 2) {
+        this.pendingTouchErase = {
+          pointerId: e.pointerId,
+          world,
+          startTime: performance.now(),
+          committed: false,
+        };
+      } else {
+        this.isErasingDrag = true;
+        this.deleteMemberAt(world);
+      }
       return;
     }
 
     if (this.activeTool === 'move') {
       const hitNode = findSnapNode(world, this.blueprint.nodes, 0.45);
       if (hitNode && !hitNode.fixed) {
+        this.movingNodeOrigin = { id: hitNode.id, x: hitNode.x, y: hitNode.y };
         this.pushUndo();
         this.movingNodeId = hitNode.id;
       }
@@ -591,7 +691,23 @@ export class BridgeGameEngine {
   };
 
   private onPointerMove = (e: PointerEvent) => {
-    if (this.activePointers.size > 1) return;
+    if (this.activePointers.has(e.pointerId)) {
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (this.activePointers.size >= 2) {
+      if (this.screen === 'playing') {
+        if (!this.pinchState) {
+          this.startPinchFromActivePointers();
+        } else {
+          this.applyPinchAndPan();
+        }
+      }
+      return;
+    }
+
+    if (this.multiTouchGestureActive) return;
+
     const world = this.clientToWorld(e.clientX, e.clientY);
     this.pointerWorld = world;
 
@@ -609,6 +725,18 @@ export class BridgeGameEngine {
       this.hoveredMemberId = null;
       this.hoveredGridPos = null;
       return;
+    }
+
+    if (this.pendingTouchErase && this.pendingTouchErase.pointerId === e.pointerId) {
+      if (!this.pendingTouchErase.committed) {
+        if (performance.now() - this.pendingTouchErase.startTime >= 110) {
+          this.pendingTouchErase.committed = true;
+          this.isErasingDrag = true;
+          this.deleteMemberAt(this.pendingTouchErase.world);
+          this.deleteMemberAt(world);
+        }
+        return;
+      }
     }
 
     if (this.isErasingDrag) {
@@ -634,14 +762,42 @@ export class BridgeGameEngine {
       this.activeTool === 'erase' ? findMemberAt(world, this.blueprint, 0.34)?.id ?? null : null;
   };
 
-  private onPointerUp = (e: PointerEvent) => {
+  private finishPointer = (e: PointerEvent, cancelled: boolean) => {
     this.activePointers.delete(e.pointerId);
     if (this.canvas.hasPointerCapture(e.pointerId)) {
-      this.canvas.releasePointerCapture(e.pointerId);
+      try {
+        this.canvas.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore release errors
+      }
+    }
+
+    if (this.activePointers.size >= 2) {
+      this.startPinchFromActivePointers();
+      return;
+    }
+
+    this.pinchState = null;
+
+    if (this.multiTouchGestureActive) {
+      if (this.activePointers.size === 0) {
+        this.multiTouchGestureActive = false;
+      }
+      return;
     }
 
     if (this.panning) {
       this.panning = null;
+      return;
+    }
+
+    if (this.pendingTouchErase && this.pendingTouchErase.pointerId === e.pointerId) {
+      const pending = this.pendingTouchErase;
+      this.pendingTouchErase = null;
+      this.isErasingDrag = false;
+      if (!cancelled && !pending.committed) {
+        this.deleteMemberAt(pending.world);
+      }
       return;
     }
 
@@ -652,22 +808,33 @@ export class BridgeGameEngine {
 
     if (this.movingNodeId) {
       this.movingNodeId = null;
+      this.movingNodeOrigin = null;
       this.saveCurrentBlueprint();
       this.emitHud(true);
       return;
     }
 
     if (this.dragStartNode && this.activeTool !== 'erase' && this.activeTool !== 'move') {
-      const world = this.clientToWorld(e.clientX, e.clientY);
-      const endSnapped = this.getSnappedBuildPoint(world, this.dragStartNode.id);
       const start = this.dragStartNode;
       this.dragStartNode = null;
-      this.addMemberBetween(
-        start,
-        { id: endSnapped.node?.id, pos: endSnapped.pos },
-        this.activeTool
-      );
+      if (!cancelled) {
+        const world = this.clientToWorld(e.clientX, e.clientY);
+        const endSnapped = this.getSnappedBuildPoint(world, start.id);
+        this.addMemberBetween(
+          start,
+          { id: endSnapped.node?.id, pos: endSnapped.pos },
+          this.activeTool
+        );
+      }
     }
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    this.finishPointer(e, false);
+  };
+
+  private onPointerCancel = (e: PointerEvent) => {
+    this.finishPointer(e, true);
   };
 
   private onWheel = (e: WheelEvent) => {
@@ -766,10 +933,14 @@ export class BridgeGameEngine {
 
   private onBlur = () => {
     this.activePointers.clear();
+    this.pinchState = null;
+    this.multiTouchGestureActive = false;
     this.spaceHeld = false;
     this.panning = null;
     this.dragStartNode = null;
     this.movingNodeId = null;
+    this.movingNodeOrigin = null;
+    this.pendingTouchErase = null;
     this.isErasingDrag = false;
   };
 
@@ -777,7 +948,7 @@ export class BridgeGameEngine {
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
-    this.canvas.addEventListener('pointercancel', this.onPointerUp);
+    this.canvas.addEventListener('pointercancel', this.onPointerCancel);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('touchstart', this.onTouchGuard, { passive: false });
     this.canvas.addEventListener('touchmove', this.onTouchGuard, { passive: false });
@@ -803,7 +974,7 @@ export class BridgeGameEngine {
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
-    this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+    this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('touchstart', this.onTouchGuard);
     this.canvas.removeEventListener('touchmove', this.onTouchGuard);
