@@ -35,7 +35,6 @@ import {
   GameScreen,
   HudSnapshot,
   HydraulicData,
-  HydraulicPolicyMode,
   LevelDef,
   MaterialType,
   NodeData,
