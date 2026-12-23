@@ -251,6 +251,7 @@ export class BridgeGameEngine {
     this.particles.clear();
     this.dragStartNode = null;
     this.movingNodeId = null;
+    this.selectedHydraulicId = null;
 
     // Ensure active tool is available for this level
     if (
@@ -369,13 +370,19 @@ export class BridgeGameEngine {
   public clearBridge() {
     if (this.mode !== 'build') return;
     const lockedMembers = this.blueprint.members.filter((m) => m.locked);
-    if (lockedMembers.length >= this.blueprint.members.length) return;
+    const lockedHydraulics = (this.blueprint.hydraulics ?? []).filter((h) => h.locked);
+    if (lockedMembers.length >= this.blueprint.members.length &&
+        lockedHydraulics.length >= (this.blueprint.hydraulics ?? []).length) return;
 
     this.pushUndo();
     const keptNodeIds = new Set<string>();
     for (const m of lockedMembers) {
       keptNodeIds.add(m.a);
       keptNodeIds.add(m.b);
+    }
+    for (const h of lockedHydraulics) {
+      keptNodeIds.add(h.a);
+      keptNodeIds.add(h.b);
     }
     const anchorIds = new Set(this.level.anchors.map((a) => a.id));
     this.blueprint = {
@@ -384,7 +391,9 @@ export class BridgeGameEngine {
         ...this.blueprint.nodes.filter((n) => !anchorIds.has(n.id) && keptNodeIds.has(n.id)).map((n) => ({ ...n })),
       ],
       members: lockedMembers.map((m) => ({ ...m })),
+      hydraulics: lockedHydraulics.map((h) => ({ ...h })),
     };
+    this.selectedHydraulicId = null;
     this.saveCurrentBlueprint();
     sound.playDelete();
     this.emitHud(true);
