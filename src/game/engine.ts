@@ -1,4 +1,5 @@
 import { sound } from './audio';
+import { HYDRAULIC_SPEC } from './materials';
 import { computeCameraFit } from './difficulty';
 import {
   getLevelByIndex,
@@ -20,16 +21,20 @@ import {
   clampToBuildBounds,
   cloneBlueprint,
   findMemberAt,
+  findHydraulicAt,
   findSnapNode,
   pruneOrphanNodes,
   snapToGrid,
   validateMember,
+  validateHydraulic,
+  clampHydraulicLength,
 } from './rules';
 import { loadSavedData, persistSavedData, recordLevelCompletion, saveLevelBlueprint } from './storage';
 import {
   BlueprintData,
   GameScreen,
   HudSnapshot,
+  HydraulicData,
   LevelDef,
   MaterialType,
   NodeData,
@@ -64,6 +69,7 @@ export class BridgeGameEngine {
   private redoStack: BlueprintData[] = [];
 
   private activeTool: ToolType = 'road';
+  private selectedHydraulicId: string | null = null;
   private showStress: boolean = true;
   private showGrid: boolean = true;
   private showGhost: boolean = false;
@@ -244,11 +250,13 @@ export class BridgeGameEngine {
     this.particles.clear();
     this.dragStartNode = null;
     this.movingNodeId = null;
+    this.selectedHydraulicId = null;
 
     // Ensure active tool is available for this level
     if (
       this.activeTool !== 'erase' &&
       this.activeTool !== 'move' &&
+      this.activeTool !== 'hydraulic' &&
       !lvl.availableMaterials.includes(this.activeTool)
     ) {
       this.activeTool = lvl.availableMaterials[0];
@@ -261,6 +269,73 @@ export class BridgeGameEngine {
     } else {
       this.emitHud(true);
     }
+  }
+
+  private hydraulicToolAllowed(): boolean {
+    const policy = this.level.hydraulicPolicy;
+    return policy?.mode !== 'forbidden' && (policy?.mode !== 'preplaced');
+  }
+
+  public selectHydraulic(id: string | null) {
+    this.selectedHydraulicId = id;
+    if (id) this.activeTool = 'move';
+    this.emitHud(true);
+  }
+
+  private addHydraulicBetween(start: { id?: string; pos: Vec2 }, end: { id?: string; pos: Vec2 }) {
+    if (this.mode !== 'build' || !this.hydraulicToolAllowed()) return false;
+    const existing = this.blueprint.hydraulics ?? [];
+    const policy = this.level.hydraulicPolicy;
+    if (policy?.maxCount !== undefined && existing.length >= policy.maxCount) return false;
+    const validation = validateHydraulic(start.pos, end.pos, existing, start.id, end.id, this.blueprint.members);
+    if (!validation.ok) return false;
+    this.pushUndo();
+    let a = start.id;
+    if (!a) { a = `n_${++this.nextIdCounter}`; this.blueprint.nodes.push({ id:a,x:start.pos.x,y:start.pos.y,fixed:false }); }
+    let b = end.id;
+    if (!b) { b = `n_${++this.nextIdCounter}`; this.blueprint.nodes.push({ id:b,x:end.pos.x,y:end.pos.y,fixed:false }); }
+    const id = `h_${++this.nextIdCounter}`;
+    const h: HydraulicData = { id,a,b,minLength:HYDRAULIC_SPEC.minLength,maxLength:HYDRAULIC_SPEC.maxLength,targetLength:clampHydraulicLength(validation.length),triggerMode:'immediate' };
+    this.blueprint.hydraulics = [...existing,h];
+    this.selectedHydraulicId = id;
+    this.saveCurrentBlueprint();
+    sound.playPlace('steel');
+    this.emitHud(true);
+    return true;
+  }
+
+  public updateHydraulic(id: string, patch: Partial<Pick<HydraulicData,'minLength'|'maxLength'|'targetLength'|'triggerMode'>>) {
+    if (this.mode !== 'build') return;
+    const hydraulics = this.blueprint.hydraulics ?? [];
+    const h = hydraulics.find((item) => item.id === id);
+    if (!h || h.locked) return;
+    this.pushUndo();
+    Object.assign(h, patch);
+    h.minLength = clampHydraulicLength(h.minLength);
+    h.maxLength = Math.max(h.minLength, clampHydraulicLength(h.maxLength));
+    h.targetLength = clampHydraulicLength(h.targetLength,h.minLength,h.maxLength);
+    this.saveCurrentBlueprint();
+    this.emitHud(true);
+  }
+
+  public deleteSelectedHydraulic() {
+    if (this.mode !== 'build' || !this.selectedHydraulicId) return;
+    const h = (this.blueprint.hydraulics ?? []).find((item) => item.id === this.selectedHydraulicId);
+    if (!h || h.locked) return;
+    this.pushUndo();
+    this.blueprint = pruneOrphanNodes({ ...this.blueprint, hydraulics:(this.blueprint.hydraulics ?? []).filter((item) => item.id !== h.id) });
+    this.selectedHydraulicId = null;
+    this.saveCurrentBlueprint();
+    sound.playDelete();
+    this.emitHud(true);
+  }
+
+  public setHydraulicTargetLive(id: string, targetLength: number) {
+    const h = this.sim?.hydraulics.find((item) => item.id === id);
+    if (!h || h.broken) return;
+    h.targetLength = clampHydraulicLength(targetLength,h.minLength,h.maxLength);
+    h.triggered = true;
+    this.emitHud(false);
   }
 
   private pushUndo() {
@@ -294,13 +369,19 @@ export class BridgeGameEngine {
   public clearBridge() {
     if (this.mode !== 'build') return;
     const lockedMembers = this.blueprint.members.filter((m) => m.locked);
-    if (lockedMembers.length >= this.blueprint.members.length) return;
+    const lockedHydraulics = (this.blueprint.hydraulics ?? []).filter((h) => h.locked);
+    if (lockedMembers.length >= this.blueprint.members.length &&
+        lockedHydraulics.length >= (this.blueprint.hydraulics ?? []).length) return;
 
     this.pushUndo();
     const keptNodeIds = new Set<string>();
     for (const m of lockedMembers) {
       keptNodeIds.add(m.a);
       keptNodeIds.add(m.b);
+    }
+    for (const h of lockedHydraulics) {
+      keptNodeIds.add(h.a);
+      keptNodeIds.add(h.b);
     }
     const anchorIds = new Set(this.level.anchors.map((a) => a.id));
     this.blueprint = {
@@ -309,7 +390,9 @@ export class BridgeGameEngine {
         ...this.blueprint.nodes.filter((n) => !anchorIds.has(n.id) && keptNodeIds.has(n.id)).map((n) => ({ ...n })),
       ],
       members: lockedMembers.map((m) => ({ ...m })),
+      hydraulics: lockedHydraulics.map((h) => ({ ...h })),
     };
+    this.selectedHydraulicId = null;
     this.saveCurrentBlueprint();
     sound.playDelete();
     this.emitHud(true);
@@ -331,11 +414,14 @@ export class BridgeGameEngine {
     if (
       tool !== 'erase' &&
       tool !== 'move' &&
+      tool !== 'hydraulic' &&
       !this.level.availableMaterials.includes(tool)
     ) {
       return;
     }
+    if (tool === 'hydraulic' && !this.hydraulicToolAllowed()) return;
     this.activeTool = tool;
+    this.selectedHydraulicId = null;
     this.dragStartNode = null;
     this.movingNodeId = null;
     this.emitHud(true);
@@ -655,6 +741,12 @@ export class BridgeGameEngine {
 
     if (this.mode !== 'build') return;
 
+    if (this.activeTool === 'hydraulic') {
+      const hit = findHydraulicAt(world, this.blueprint);
+      if (hit) { this.selectedHydraulicId = hit.id; this.emitHud(true); return; }
+      this.selectedHydraulicId = null;
+    }
+
     // Right click always deletes immediately; touch erase defers briefly so pinch-zoom never deletes
     if (e.button === 2 || this.activeTool === 'erase') {
       if (e.pointerType === 'touch' && e.button !== 2) {
@@ -820,11 +912,9 @@ export class BridgeGameEngine {
       if (!cancelled) {
         const world = this.clientToWorld(e.clientX, e.clientY);
         const endSnapped = this.getSnappedBuildPoint(world, start.id);
-        this.addMemberBetween(
-          start,
-          { id: endSnapped.node?.id, pos: endSnapped.pos },
-          this.activeTool
-        );
+        const end = { id: endSnapped.node?.id, pos: endSnapped.pos };
+        if (this.activeTool === 'hydraulic') this.addHydraulicBetween(start, end);
+        else this.addMemberBetween(start, end, this.activeTool);
       }
     }
   };
@@ -996,10 +1086,14 @@ export class BridgeGameEngine {
       return null;
     }
     const endSnapped = this.getSnappedBuildPoint(this.pointerWorld, this.dragStartNode.id);
+    if (this.activeTool === 'hydraulic') {
+      const v = validateHydraulic(this.dragStartNode.pos, endSnapped.pos, this.blueprint.hydraulics ?? [], this.dragStartNode.id, endSnapped.node?.id, this.blueprint.members);
+      return { startPos: this.dragStartNode.pos, endPos: endSnapped.pos, material: 'hydraulic', valid: v.ok, length: v.length, cost: v.cost, reason: v.reason };
+    }
     const v = validateMember(
       this.dragStartNode.pos,
       endSnapped.pos,
-      this.activeTool,
+      this.activeTool as MaterialType,
       this.blueprint.members,
       this.dragStartNode.id,
       endSnapped.node?.id
@@ -1007,7 +1101,7 @@ export class BridgeGameEngine {
     return {
       startPos: this.dragStartNode.pos,
       endPos: endSnapped.pos,
-      material: this.activeTool,
+      material: this.activeTool as MaterialType,
       valid: v.ok,
       length: v.length,
       cost: v.cost,
@@ -1242,6 +1336,14 @@ export class BridgeGameEngine {
       starsTotal: lvl.bonusStars?.length ?? 0,
       outcome: this.outcome,
       levelProgress: this.saved.progress,
+      hydraulicEnabled: (lvl.hydraulicPolicy?.mode ?? 'optional') !== 'forbidden',
+      hydraulicToolAllowed: this.hydraulicToolAllowed(),
+      hydraulicPolicyMode: lvl.hydraulicPolicy?.mode ?? 'optional',
+      hydraulicCount: (this.blueprint.hydraulics ?? []).length,
+      hydraulicMaxCount: lvl.hydraulicPolicy?.maxCount ?? null,
+      selectedHydraulicId: this.selectedHydraulicId,
+      selectedHydraulic: (() => { const h = (this.blueprint.hydraulics ?? []).find((item) => item.id === this.selectedHydraulicId); if (!h) return null; const a = this.blueprint.nodes.find((n) => n.id === h.a); const b = this.blueprint.nodes.find((n) => n.id === h.b); const currentLength = a && b ? Math.hypot(b.x-a.x,b.y-a.y) : h.targetLength; return { id:h.id,currentLength,minLength:h.minLength,maxLength:h.maxLength,targetLength:h.targetLength,triggerMode:h.triggerMode,locked:!!h.locked,label:h.label }; })(),
+      hydraulics: (this.sim?.hydraulics ?? []).map((h) => ({ id:h.id,label:h.label ?? h.id,currentLength:h.currentLength,minLength:h.minLength,maxLength:h.maxLength,targetLength:h.targetLength,triggerMode:h.triggerMode,triggered:h.triggered,stress:h.stress,broken:h.broken,locked:!!h.locked })),
     });
   }
 }
